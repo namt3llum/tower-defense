@@ -32,8 +32,8 @@ def ramp(v, dark, mid, light, lo=114, md=159, hi=210):
     return lerp(mid, light, min(1.0, (v - md) / (hi - md)))
 
 
-def bake(src, dst, dark, mid, light, green=None, red=None):
-    im = Image.open(src).convert("RGBA")
+def bake(src, dst, dark, mid, light, green=None, red=None, keep_red=False):
+    im = src.copy() if isinstance(src, Image.Image) else Image.open(src).convert("RGBA")
     px = im.load()
     for y in range(im.height):
         for x in range(im.width):
@@ -44,7 +44,10 @@ def bake(src, dst, dark, mid, light, green=None, red=None):
                 # Kenney's soft baked-in shadow: the game draws its own.
                 px[x, y] = (0, 0, 0, 0)
                 continue
-            if red and r > g + 60:
+            if keep_red and r > g + 60:
+                # Kenney's red rocket tips stay red.
+                c = (r, g, b)
+            elif red and r > g + 60:
                 # Red body (tile 250), by its red level: 175 edge, 231 face.
                 c = ramp(r, *(hexc(h) for h in red), lo=175, md=231, hi=255)
             elif green and g > r + 40:
@@ -108,6 +111,20 @@ def base(src, dst, team):
     out.save(dst)
 
 
+def add_pods(path, pod, dx, dy):
+    """Upgrade tiers of Gun and Sniper: a Kenney rocket (tile 251, or the
+    bigger 252) in its own grey and red, mounted on each flank behind the
+    already baked body."""
+    b = Image.open(path).convert("RGBA")
+    p = Image.open(pod).convert("RGBA")
+    p.putalpha(p.getchannel("A").point(lambda v: v if v >= 100 else 0))
+    out = Image.new("RGBA", b.size, (0, 0, 0, 0))
+    for sx in (-dx, dx):
+        out.alpha_composite(p, (sx, dy))
+    out.alpha_composite(b)
+    out.save(path)
+
+
 def main():
     src, out = sys.argv[1], sys.argv[2]
     tile = lambda n: "%s/towerDefense_tile%03d.png" % (src, n)
@@ -121,8 +138,27 @@ def main():
     bake(tile(249), out + "/sniper.png", "#23272f", "#4b5260", "#8a93a3",
          green=(hexc("#d9a441"), hexc("#a3741f")))
     recenter_tall(out + "/sniper.png", 90.5)
+    # Upgrade tiers (Lv2, Lv3), so an upgrade reads at a glance: Gun and
+    # Sniper gain a rocket pod on each flank (small, then big); Cannon goes
+    # from one stub barrel (226) to twin (203) to twin with rockets (204);
+    # Frost from the narrow cap (229) to the wide one (228) to the wide one
+    # with two ice shards (205).
+    for lv, pod, dx in ((2, 251, 44), (3, 252, 46)):
+        bake(tile(250), "%s/gun_%d.png" % (out, lv), "#2b313b", "#56606f", "#9aa5b4",
+             red=("#4d5b70", "#a9b8cb", "#e6edf5"))
+        add_pods("%s/gun_%d.png" % (out, lv), tile(pod), dx, 2)
+        recenter_tall("%s/gun_%d.png" % (out, lv), 87)
+        bake(tile(249), "%s/sniper_%d.png" % (out, lv), "#23272f", "#4b5260", "#8a93a3",
+             green=(hexc("#d9a441"), hexc("#a3741f")))
+        add_pods("%s/sniper_%d.png" % (out, lv), tile(pod), dx, 8)
+        recenter_tall("%s/sniper_%d.png" % (out, lv), 90.5)
+    bake(tile(203), out + "/cannon_2.png", "#181b21", "#3f4653", "#7d8799")
+    bake(tile(204), out + "/cannon_3.png", "#181b21", "#3f4653", "#7d8799", keep_red=True)
+    bake(tile(228), out + "/frost_2.png", "#2b78a3", "#7fd8ff", "#e6f8ff")
+    bake(tile(205), out + "/frost_3.png", "#2b78a3", "#7fd8ff", "#e6f8ff")
     for name in ["gun", "cannon", "frost", "sniper"]:
-        outline("%s/%s.png" % (out, name), round(1.5 / DRAW))
+        for suffix in ["", "_2", "_3"]:
+            outline("%s/%s%s.png" % (out, name, suffix), round(1.5 / DRAW))
 
 
 if __name__ == "__main__":

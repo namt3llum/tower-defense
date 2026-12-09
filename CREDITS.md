@@ -26,11 +26,14 @@ unchanged, except the towers and troops below.
   tile 229 in ice blue and `sniper.png` tile 249 in gold with a gunmetal
   barrel. Gun and Sniper sit on a taller canvas, so they turn around their
   body. The base is tile 181 (the octagonal stone pad), set in a team-colored
-  rim: `tower_base_you.png` / `tower_base_foe.png`. The foundation under
-  every tower on the field, `tower_pad.png`, is the same tile copied
-  unchanged (the game tints it grey).
+  rim: `tower_base_you.png` / `tower_base_foe.png`. Upgrade tiers
+  (`<type>_2.png`, `<type>_3.png`): Gun and Sniper gain a Kenney rocket on
+  each flank (tile 251 at Lv2, the bigger tile 252 at Lv3, kept in their own
+  grey and red); Cannon is tile 203 (twin) then 204 (twin with rockets, red
+  tips kept); Frost is tile 228 (wide cap) then 205 (wide with two shards).
 - Troops (`tools/bake_troops.py`): ground troops are drawn in their type's
-  own colors and the game puts a team-colored disc under them. Runner is
+  own colors and the game puts a disc under them (team-colored ring, pale
+  fill per type). Runner is
   tile 247 (kept tan), Knight tile 245 turned to steel, Medic tile 246 turned
   white, and Brute tiles 268 + 291 (hull and turret) in light steel:
   `troop_<type>.png`. Swarm is tile 270 (the fighter plane) in the team

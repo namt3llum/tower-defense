@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bcix125u4jgjx"
-path="res://.godot/imported/tower_pad.png-41fb65cbb07234bcad5e125676895671.ctex"
+uid="uid://coq80q2uw0qgv"
+path="res://.godot/imported/cannon_3.png-2574b0bcdee2f5601616449930781844.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sprites/tower_pad.png"
-dest_files=["res://.godot/imported/tower_pad.png-41fb65cbb07234bcad5e125676895671.ctex"]
+source_file="res://assets/sprites/cannon_3.png"
+dest_files=["res://.godot/imported/cannon_3.png-2574b0bcdee2f5601616449930781844.ctex"]
 
 [params]
 
@@ -23,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=false
+mipmaps/generate=true
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""
