@@ -1,0 +1,37 @@
+class_name Side
+extends RefCounted
+## One player (human or AI): their field, lane, base, towers and economy.
+## `troops` are the ENEMY troops currently walking on this side's lane.
+
+var id := 0
+var name := ""
+var field: Rect2           ## Where this side may build.
+var lane: Lane             ## Enemy troops walk this toward our base.
+var gold := Balance.START_GOLD
+var income := Balance.START_INCOME
+var lives := Balance.START_LIVES
+var towers: Array = []     ## Array of Dictionary
+var troops: Array = []     ## Array of Dictionary (enemy troops on our lane)
+var queue: Array = []          ## Enemy troops waiting to enter our lane.
+var spawn_timer := 0.0
+var color := Color.WHITE
+
+## Stats for the end screen and tests.
+var troops_sent := 0
+var towers_built := 0
+
+
+func base_pos() -> Vector2:
+	return lane.points[-1]
+
+
+func spawn_pos() -> Vector2:
+	return lane.points[0]
+
+
+func total_dps() -> float:
+	var dps := 0.0
+	for t in towers:
+		var spec: Dictionary = Balance.TOWERS[t.type]
+		dps += spec.damage / spec.cooldown
+	return dps
