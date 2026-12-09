@@ -2,13 +2,13 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://bisr207by1yau"
-path="res://.godot/imported/kenney_future.ttf-607be31dba9c6321beb74f478c4b1de1.fontdata"
+uid="uid://dd4wdr5rjpoxt"
+path="res://.godot/imported/LilitaOne-Regular.ttf-3fc5417b202255ea31131e19ae8ead4f.fontdata"
 
 [deps]
 
-source_file="res://assets/fonts/kenney_future.ttf"
-dest_files=["res://.godot/imported/kenney_future.ttf-607be31dba9c6321beb74f478c4b1de1.fontdata"]
+source_file="res://assets/fonts/LilitaOne-Regular.ttf"
+dest_files=["res://.godot/imported/LilitaOne-Regular.ttf-3fc5417b202255ea31131e19ae8ead4f.fontdata"]
 
 [params]
 

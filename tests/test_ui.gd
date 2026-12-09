@@ -66,6 +66,28 @@ func _process(_delta: float) -> bool:
 	main._shortcut(ev)
 	check(main.build_type == "frost", "3 picks frost")
 
+	# Pause screen opens and closes; Enter resumes too.
+	main._on_pause()
+	check(main.paused and main.screen == "pause", "pause opens the pause screen")
+	main._on_pause()
+	check(not main.paused and main.screen == "", "pause again resumes")
+	main._on_pause()
+	ev.keycode = KEY_ENTER
+	main._shortcut(ev)
+	check(not main.paused and main.screen == "", "Enter resumes from pause")
+
+	# Gold drops close together merge into one floating label.
+	main.floaters.clear()
+	main._on_drop(10)
+	main._on_drop(12)
+	var hud_floats: Array = main.floaters.filter(func(f): return f.hud)
+	check(hud_floats.size() == 1 and hud_floats[0].amount == 22, "close drops merge")
+
+	# Every tray button sits inside the world rect and is touch sized.
+	for b in main.tower_buttons.values() + main.troop_buttons.values():
+		check(b.size.y >= 56.0, "tray buttons are at least 56px tall")
+		check(Rect2(Vector2.ZERO, Sim.WORLD).encloses(Rect2(b.position, b.size)), "tray button inside world")
+
 	print("ui tests done, failures: ", failures)
 	quit(1 if failures > 0 else 0)
 	return true
