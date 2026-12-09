@@ -1,35 +1,44 @@
-"""Bake team-colored troop sprites with a dark outline from Kenney tiles.
+"""Bake troop sprites with a dark outline from Kenney tiles.
 
 The source tiles are Kenney's Tower Defense (top-down) pack, CC0, 128px
-"Retina" versions. The colored parts of each tile (green, tan or red) are
-gradient-mapped onto the team's dark/mid/light colors, greys are kept, and
-a dark outline about 2 screen pixels wide (at the size the game draws the
-sprite) is added so the silhouette reads on grass and on the dirt path.
-One file per troop and team: troop_<type>_you.png / troop_<type>_foe.png.
+"Retina" versions. Ground troops stand on a team-colored disc that the game
+draws, so their sprite is the same for both teams and gets its own type
+color instead (gradient-mapped over Kenney's shading):
+  Runner  tile 247, the tan scout soldier, kept tan
+  Knight  tile 245, the green soldier, turned to steel armor
+  Medic   tile 246, the grey soldier, turned white (the game adds a badge)
+  Brute   tiles 268 + 291, tank hull and turret, turned to dark gunmetal
+Swarm planes fly, so they have no disc: tile 271 (grey plane) is painted in
+the team color, one file per team.
+A dark outline about 2 screen pixels wide (at the size the game draws the
+sprite) is added so every silhouette reads on grass, dirt and the disc.
+Output: troop_<type>.png, troop_swarm_you.png, troop_swarm_foe.png.
 Usage: python3 tools/bake_troops.py ~/kenney/td/PNG/Retina assets/sprites
 """
 import sys
 from PIL import Image, ImageChops, ImageFilter
 
-TEAMS = {
-    "you": ("#16427f", "#3d8bff", "#a9d0ff"),
-    "foe": ("#7a1820", "#e5484d", "#ffb0a8"),
-}
 INK = (27, 36, 48)
 SIZE = 160  # Canvas, room for the outline around 128px tiles.
 
-# Which source pixels take the team color.
-GREEN = lambda r, g, b: g > r + 30 and g > b + 10
-RED = lambda r, g, b: r > g + 60
-ANY = lambda r, g, b: max(r, g, b) - min(r, g, b) > 25
+TEAMS = {
+    "you": ("#123a73", "#3d8bff", "#b5d6ff"),
+    "foe": ("#6e1219", "#e5484d", "#ffb8b0"),
+}
 
-# type: (tiles, scale the game draws it at, pixels to recolor, how to treat greys)
+# Which source pixels take the new color.
+COLORED = lambda r, g, b: max(r, g, b) - min(r, g, b) > 25
+GREY = lambda r, g, b: max(r, g, b) - min(r, g, b) <= 25
+ALL = lambda r, g, b: True
+
+# type: (tiles, draw scale, [(pixels, (dark, mid, light))...])
+# The first matching rule recolors a pixel; others are kept as they are.
 TROOPS = {
-    "runner": ([292], 0.27, ANY, None),
-    "swarm": ([270], 0.21, GREEN, None),
-    "knight": ([245], 0.7, GREEN, None),
-    "medic": ([246], 0.66, RED, "white"),
-    "brute": ([268, 291], 0.37, GREEN, None),
+    "runner": ([247], 0.44, [(COLORED, ("#6b4720", "#d49a52", "#f6d9a6"))]),
+    "knight": ([245], 0.5, [(ALL, ("#3a4556", "#9aa8bb", "#eef3f8"))]),
+    "medic": ([246], 0.48, [(COLORED, ("#8c99aa", "#dfe6ee", "#ffffff")),
+                           (GREY, ("#a9b5c4", "#eef2f6", "#ffffff"))]),
+    "brute": ([268, 291], 0.33, [(ALL, ("#1d232c", "#4a5464", "#8f9aab"))]),
 }
 
 
@@ -47,31 +56,31 @@ def ramp(t, dark, mid, light):
     return lerp(dark, mid, t * 2) if t < 0.5 else lerp(mid, light, (t - 0.5) * 2)
 
 
-def recolor(im, team, pick, greys):
-    dark, mid, light = (hexc(c) for c in TEAMS[team])
+def recolor(im, rules):
     px = im.load()
-    lum = []
-    for y in range(im.height):
-        for x in range(im.width):
-            r, g, b, a = px[x, y]
-            if a >= 128 and pick(r, g, b):
-                lum.append((r + g + b) / 3)
-    lo, hi = min(lum), max(lum)
-    for y in range(im.height):
-        for x in range(im.width):
-            r, g, b, a = px[x, y]
-            if a < 100:
-                # Kenney's soft baked-in shadow: the game draws its own.
-                px[x, y] = (0, 0, 0, 0)
-                continue
-            v = (r + g + b) / 3
-            if pick(r, g, b):
-                t = 0.15 + 0.75 * (v - lo) / max(1.0, hi - lo)
-                px[x, y] = (*ramp(t, dark, mid, light), a)
-            elif greys == "white":
-                # Medic: grey uniform becomes white, so it reads as a medic.
-                k = min(1.0, max(0.0, (v - 110) / 60))
-                px[x, y] = (*lerp((196, 206, 218), (255, 255, 255), k), a)
+    src = {(x, y): px[x, y] for y in range(im.height) for x in range(im.width)}
+    # Each opaque pixel goes to the first rule that picks it.
+    owner = {}
+    for xy, (r, g, b, a) in src.items():
+        if a >= 100:
+            for i, (pick, _) in enumerate(rules):
+                if pick(r, g, b):
+                    owner[xy] = i
+                    break
+    for i, (_, cols) in enumerate(rules):
+        dark, mid, light = (hexc(c) for c in cols)
+        lum = [sum(src[xy][:3]) / 3 for xy, o in owner.items() if o == i]
+        if not lum:
+            continue
+        lo, hi = min(lum), max(lum)
+        for xy, o in owner.items():
+            if o == i:
+                t = 0.12 + 0.8 * (sum(src[xy][:3]) / 3 - lo) / max(1.0, hi - lo)
+                px[xy] = (*ramp(t, dark, mid, light), src[xy][3])
+    for xy, (r, g, b, a) in src.items():
+        if a < 100:
+            # Kenney's soft baked-in shadow: the game draws its own.
+            px[xy] = (0, 0, 0, 0)
     return im
 
 
@@ -85,25 +94,32 @@ def outline(im, width):
     return out
 
 
+def canvas(parts):
+    im = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
+    off = (SIZE - 128) // 2
+    for i, part in enumerate(parts):
+        if i > 0:
+            # Brute: the turret sits on the middle of the hull, a bit
+            # darker so it stands out from it.
+            r, g, b, a = part.split()
+            part = Image.merge("RGBA", [c.point(lambda v: int(v * 0.8)) for c in (r, g, b)] + [a])
+            im.alpha_composite(part, (off - 6, off))
+        else:
+            im.alpha_composite(part, (off, off))
+    return im
+
+
 def main():
     src, dst = sys.argv[1], sys.argv[2]
     tile = lambda n: Image.open("%s/towerDefense_tile%03d.png" % (src, n)).convert("RGBA")
-    for kind, (tiles, scale, pick, greys) in TROOPS.items():
-        for team in TEAMS:
-            im = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
-            off = (SIZE - 128) // 2
-            for i, n in enumerate(tiles):
-                part = recolor(tile(n), team, pick, greys)
-                if i > 0:
-                    # Brute: the turret sits on the middle of the hull, a bit
-                    # darker so it stands out from it.
-                    r, g, b, a = part.split()
-                    part = Image.merge("RGBA", [c.point(lambda v: int(v * 0.8)) for c in (r, g, b)] + [a])
-                    im.alpha_composite(part, (off - 6, off))
-                else:
-                    im.alpha_composite(part, (off, off))
-            w = max(2, round(2.2 / scale))
-            outline(im, w).save("%s/troop_%s_%s.png" % (dst, kind, team))
+    for kind, (tiles, scale, rules) in TROOPS.items():
+        im = canvas([recolor(tile(n), rules) for n in tiles])
+        outline(im, max(2, round(2.0 / scale))).save("%s/troop_%s.png" % (dst, kind))
+    for team, cols in TEAMS.items():
+        # Plane: grey body in the team color, its red stripes in white.
+        rules = [(GREY, cols), (COLORED, ("#c9d2dd", "#ffffff", "#ffffff"))]
+        im = canvas([recolor(tile(271), rules)])
+        outline(im, round(2.2 / 0.22)).save("%s/troop_swarm_%s.png" % (dst, team))
 
 
 if __name__ == "__main__":

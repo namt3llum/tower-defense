@@ -60,6 +60,9 @@ void fragment() {
 		float ripple = sin(p.x * 0.09 - TIME * 1.6 + sin(p.y * 0.9) * 2.0);
 		vec3 w = water * (0.92 + 0.12 * noise(vec2(p.x / 18.0 - TIME * 0.6, p.y / 3.0)));
 		w += vec3(0.10, 0.12, 0.12) * smoothstep(0.85, 1.0, ripple) * (1.0 - d / bank_edge);
+		// Drifting glints: short bright dashes that slide downstream.
+		float glint = noise(vec2(p.x / 7.0 - TIME * 2.2, floor(p.y / 3.0) * 3.1));
+		w += vec3(0.16, 0.18, 0.18) * smoothstep(0.86, 0.95, glint) * (1.0 - d / bank_edge);
 		col = w;
 	}
 

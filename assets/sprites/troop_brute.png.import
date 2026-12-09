@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bncn60de36xh1"
-path="res://.godot/imported/troop_medic_you.png-47337550ea80bc918822ab2a8f7795a6.ctex"
+uid="uid://cu4nh36j2pswi"
+path="res://.godot/imported/troop_brute.png-fbc5de9403e28e97d19d57327e3f8273.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sprites/troop_medic_you.png"
-dest_files=["res://.godot/imported/troop_medic_you.png-47337550ea80bc918822ab2a8f7795a6.ctex"]
+source_file="res://assets/sprites/troop_brute.png"
+dest_files=["res://.godot/imported/troop_brute.png-fbc5de9403e28e97d19d57327e3f8273.ctex"]
 
 [params]
 

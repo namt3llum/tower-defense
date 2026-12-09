@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dc0yqjdtpq0nb"
-path="res://.godot/imported/troop_runner_you.png-40d962fa903fed9eaeb0428212f35f1c.ctex"
+uid="uid://cvj5cjvmaggp2"
+path="res://.godot/imported/decal_star.png-f0325c16270c29a3ad74bb355d9ca507.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sprites/troop_runner_you.png"
-dest_files=["res://.godot/imported/troop_runner_you.png-40d962fa903fed9eaeb0428212f35f1c.ctex"]
+source_file="res://assets/sprites/decal_star.png"
+dest_files=["res://.godot/imported/decal_star.png-f0325c16270c29a3ad74bb355d9ca507.ctex"]
 
 [params]
 

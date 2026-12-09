@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://ke7hrq11we42"
-path="res://.godot/imported/troop_medic_foe.png-4d7edbbc4b36ab08f4dddc25691aaf0d.ctex"
+uid="uid://f34dph2faahd"
+path="res://.godot/imported/tower_base_foe.png-6908e6a74eee5e495fc1692a001a0a89.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sprites/troop_medic_foe.png"
-dest_files=["res://.godot/imported/troop_medic_foe.png-4d7edbbc4b36ab08f4dddc25691aaf0d.ctex"]
+source_file="res://assets/sprites/tower_base_foe.png"
+dest_files=["res://.godot/imported/tower_base_foe.png-6908e6a74eee5e495fc1692a001a0a89.ctex"]
 
 [params]
 

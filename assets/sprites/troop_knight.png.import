@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cll6alvqum884"
-path="res://.godot/imported/troop_runner_foe.png-0c9c0b9e96ecb843c73d59c207bc9b0f.ctex"
+uid="uid://btsdpvmk17rqt"
+path="res://.godot/imported/troop_knight.png-0737e37cfdc8f3597155988d0128a740.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sprites/troop_runner_foe.png"
-dest_files=["res://.godot/imported/troop_runner_foe.png-0c9c0b9e96ecb843c73d59c207bc9b0f.ctex"]
+source_file="res://assets/sprites/troop_knight.png"
+dest_files=["res://.godot/imported/troop_knight.png-0737e37cfdc8f3597155988d0128a740.ctex"]
 
 [params]
 

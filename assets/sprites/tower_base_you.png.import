@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c04qenuxqrw6s"
-path="res://.godot/imported/tower_base.png-88c2dee9db36d8182b06aff3599c6551.ctex"
+uid="uid://c2fmeas6rmai7"
+path="res://.godot/imported/tower_base_you.png-a5445c26f9c5c76d7f43b597276940fa.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sprites/tower_base.png"
-dest_files=["res://.godot/imported/tower_base.png-88c2dee9db36d8182b06aff3599c6551.ctex"]
+source_file="res://assets/sprites/tower_base_you.png"
+dest_files=["res://.godot/imported/tower_base_you.png-a5445c26f9c5c76d7f43b597276940fa.ctex"]
 
 [params]
 
