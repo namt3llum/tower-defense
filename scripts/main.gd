@@ -38,6 +38,21 @@ var toast := ""
 var toast_time := 0.0
 var bad_spot := Vector2.ZERO
 var bad_spot_time := 0.0
+var shake := 0.0            ## Seconds of screen shake left (our base was hit).
+var base_offset := Vector2.ZERO
+var hurt_time := 0.0        ## Lives label glows red after a hit.
+## Text that floats up and fades: {text, pos, ttl, max, color, size}.
+var floaters: Array = []
+
+const SETTINGS_PATH := "user://settings.cfg"
+var music_volume := 0.6     ## 0..1
+var sfx_volume := 0.8       ## 0..1
+var hints_done := false     ## First-game hints were finished once.
+var hint_step := 0
+var hint_label: Label
+var hint_panel: PanelContainer
+var music_slider: HSlider
+var sfx_slider: HSlider
 
 var tex := {}
 var sfx := {}
@@ -67,6 +82,7 @@ var map_buttons := []
 
 func _ready() -> void:
 	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+	_load_settings()
 	_load_assets()
 	font = load("res://assets/fonts/kenney_future_narrow.ttf")
 	_build_ui()
@@ -99,7 +115,7 @@ func _load_assets() -> void:
 	var stream: AudioStreamOggVorbis = load("res://assets/music/battle_loop.ogg")
 	stream.loop = true
 	music.stream = stream
-	music.volume_db = -14.0
+	music.volume_db = _music_db()
 	add_child(music)
 
 
@@ -114,9 +130,10 @@ func _new_game(difficulty: String) -> void:
 	speed = 1
 	paused = false
 	overlay.visible = false
-	if not music.playing and not muted:
+	if not music.playing and not muted and music_volume > 0.01:
 		music.play()
 	_play("click")
+	hint_step = 0
 	_refresh_ui()
 
 
@@ -132,6 +149,8 @@ func _process(delta: float) -> void:
 			sim.step(dt)
 			remaining -= dt
 	_sounds_from_events(delta)
+	_juice(delta)
+	_update_hints()
 	if selected_tower != null and not me.towers.has(selected_tower):
 		selected_tower = null
 	toast_time -= delta
@@ -143,13 +162,103 @@ func _process(delta: float) -> void:
 func _layout() -> void:
 	# Keep the 1280x720 world centered on screens with other aspect ratios.
 	var size := get_viewport_rect().size
-	position = ((size - Sim.WORLD) / 2.0).floor()
+	base_offset = ((size - Sim.WORLD) / 2.0).floor()
+	position = base_offset
+
+
+func _juice(delta: float) -> void:
+	shake = maxf(0.0, shake - delta)
+	position = base_offset
+	if shake > 0.0:
+		position += Vector2(randf_range(-1, 1), randf_range(-1, 1)) * shake * 24.0
+	hurt_time -= delta
+	for f in floaters:
+		f.ttl -= delta
+	floaters = floaters.filter(func(f): return f.ttl > 0.0)
+
+
+func _float_text(text: String, pos: Vector2, color: Color, size := 18, ttl := 1.0) -> void:
+	floaters.append({"text": text, "pos": pos, "ttl": ttl, "max": ttl,
+		"color": color, "size": size})
+
+
+# --- Settings and first-game hints -------------------------------------------
+
+func _load_settings() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(SETTINGS_PATH) == OK:
+		music_volume = cfg.get_value("audio", "music", music_volume)
+		sfx_volume = cfg.get_value("audio", "sfx", sfx_volume)
+		muted = cfg.get_value("audio", "muted", false)
+		hints_done = cfg.get_value("help", "hints_done", false)
+
+
+func _save_settings() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("audio", "music", music_volume)
+	cfg.set_value("audio", "sfx", sfx_volume)
+	cfg.set_value("audio", "muted", muted)
+	cfg.set_value("help", "hints_done", hints_done)
+	cfg.save(SETTINGS_PATH)
+
+
+func _music_db() -> float:
+	return linear_to_db(maxf(music_volume, 0.001)) - 10.0
+
+
+func _on_music_volume(v: float) -> void:
+	music_volume = v
+	music.volume_db = _music_db()
+	if v <= 0.01:
+		music.stop()
+	elif not music.playing and not muted:
+		music.play()
+	_save_settings()
+
+
+func _on_sfx_volume(v: float) -> void:
+	sfx_volume = v
+	_save_settings()
+	_play("click")
+
+
+## Hints walk a new player through the first game, one step at a time.
+const HINTS := [
+	"Tap a spot on your side (bottom) to build the selected tower.",
+	"Now attack! Blue buttons summon troops. Each one raises your gold per drop for good.",
+	"Tap one of your towers to upgrade or sell it.",
+	"Try other towers: Cannon for groups, Frost to slow, Sniper for range and armor.",
+]
+
+
+func _update_hints() -> void:
+	if hints_done or paused or sim.winner >= 0:
+		hint_panel.visible = false
+		return
+	var advance := false
+	match hint_step:
+		0: advance = me.towers_built >= 1
+		1: advance = me.troops_sent >= 1
+		2: advance = selected_tower != null or sim.time > 60.0
+		3: advance = sim.time > 90.0 or me.towers.any(func(t): return t.type != "gun")
+	if advance:
+		hint_step += 1
+		if hint_step >= HINTS.size():
+			hints_done = true
+			_save_settings()
+			hint_panel.visible = false
+			return
+	hint_label.text = HINTS[hint_step]
+	hint_panel.visible = true
+	hint_panel.reset_size()
+	var vp := get_viewport_rect().size
+	hint_panel.position = Vector2((vp.x - hint_panel.size.x) / 2.0, vp.y - 80 - hint_panel.size.y - 6)
 
 
 # --- Sound -------------------------------------------------------------------
 
 func _play(name: String, volume_db := 0.0, min_gap := 0.0) -> void:
-	if muted:
+	if muted or sfx_volume <= 0.01:
 		return
 	if min_gap > 0.0:
 		if sfx_cooldown.get(name, 0.0) > 0.0:
@@ -158,7 +267,7 @@ func _play(name: String, volume_db := 0.0, min_gap := 0.0) -> void:
 	for p in players:
 		if not p.playing:
 			p.stream = sfx[name]
-			p.volume_db = volume_db
+			p.volume_db = volume_db + linear_to_db(maxf(sfx_volume, 0.001))
 			p.pitch_scale = randf_range(0.93, 1.07)
 			p.play()
 			return
@@ -175,6 +284,12 @@ func _sounds_from_events(delta: float) -> void:
 				_play("shot_" + e.tower, -8.0 if ours else -17.0, 0.07)
 			"base_hit":
 				_play("base_hit", -2.0 if ours else -8.0, 0.15)
+				if ours:
+					shake = 0.25
+					hurt_time = 0.6
+			"drop":
+				if ours:
+					_float_text("+%d gold" % e.amount, Vector2(150, 62), Color("ffd34d"), 18)
 			"kill":
 				if ours:
 					_play("coin", -10.0, 0.08)
@@ -187,8 +302,9 @@ func _on_mute() -> void:
 		music.stop()
 		for p in players:
 			p.stop()
-	else:
+	elif music_volume > 0.01:
 		music.play()
+	_save_settings()
 
 
 # --- Input -------------------------------------------------------------------
@@ -250,6 +366,8 @@ func _on_troop_button(type: String) -> void:
 		return
 	if sim.summon(me, type):
 		_play("summon", -6.0)
+		_float_text("+%d per drop" % Balance.TROOPS[type].income,
+			Vector2(260, 62), Color("8fe388"), 16, 0.9)
 	else:
 		toast = "Not enough gold."
 		toast_time = 1.5
@@ -259,6 +377,8 @@ func _on_troop_button(type: String) -> void:
 func _on_upgrade() -> void:
 	if selected_tower != null and sim.upgrade(me, selected_tower):
 		_play("upgrade", -4.0)
+		_float_text("Level %d!" % selected_tower.level, selected_tower.pos + Vector2(-26, -24),
+			Color("ffd34d"), 16, 0.8)
 	else:
 		_play("error", -6.0)
 
@@ -331,6 +451,11 @@ func _draw() -> void:
 			_draw_troop(s, t)
 	_draw_effects()
 	_draw_hover()
+	for f in floaters:
+		var k: float = f.ttl / f.max
+		var c: Color = f.color
+		c.a = minf(1.0, k * 2.0)
+		_text(f.pos + Vector2(0, -(1.0 - k) * 26.0), f.text, c, f.size)
 
 	if bad_spot_time > 0.0:
 		var c := Color(1, 0.3, 0.3, bad_spot_time * 2.0)
@@ -370,9 +495,13 @@ func _draw_tower(s: Side, t: Dictionary) -> void:
 	if t == selected_tower:
 		draw_circle(t.pos, spec.range, Color(1, 1, 1, 0.1))
 		draw_arc(t.pos, spec.range, 0, TAU, 64, Color(1, 1, 1, 0.6), 2.0)
+	# Recoil: the turret shrinks a touch right after firing.
+	var spec_cd: float = spec.cooldown
+	var recoil := clampf((t.cooldown - spec_cd + 0.12) / 0.12, 0.0, 1.0)
 	_sprite(tex.tower_base, t.pos, 0.0, 0.62, tint)
 	var turret_tint := Color(0.75, 0.95, 1.0) if t.type == "frost" else Color.WHITE
-	_sprite(tex[t.type], t.pos, t.aim.angle() + PI / 2.0, 0.7, turret_tint)
+	_sprite(tex[t.type], t.pos - t.aim * recoil * 3.0, t.aim.angle() + PI / 2.0,
+		0.7 - recoil * 0.05, turret_tint)
 	# Level pips under the tower.
 	for i in t.level:
 		var p: Vector2 = t.pos + Vector2((i - (t.level - 1) / 2.0) * 8.0, 17)
@@ -392,6 +521,8 @@ func _draw_troop(s: Side, t: Dictionary) -> void:
 	var c := Color.WHITE
 	if t.slow_time > 0.0:
 		c = Color(0.6, 0.9, 1.0)
+	if t.get("flash", 0.0) > 0.0:
+		c = Color(2.2, 2.2, 2.2)
 	_sprite(tex[art.tex], t.pos, angle, art.scale, c)
 	if t.hp < t.max_hp:
 		var w := size * 2 + 4
@@ -423,6 +554,11 @@ func _draw_effects() -> void:
 				_text(e.pos + Vector2(-8, -14 - (1.0 - k) * 20), "+%d" % e.amount, c, 16)
 			"hit_base":
 				draw_arc(e.pos, 30 + (1.0 - k) * 30, 0, TAU, 32, Color(1, 0.2, 0.2, k), 4)
+			"death":
+				_sprite(tex.debris, e.pos, k, (e.size / 14.0) * (1.4 - k * 0.6),
+					Color(0.35, 0.3, 0.25, k))
+			"build":
+				draw_arc(e.pos, 14.0 + (1.0 - k) * 22.0, 0, TAU, 24, Color(1, 1, 1, k), 3.0)
 			"upgrade":
 				_sprite(tex.spark, e.pos + Vector2(0, -10 - (1.0 - k) * 14), 0.0, 0.8,
 					Color(1, 0.9, 0.4, k))
@@ -595,6 +731,23 @@ func _build_ui() -> void:
 	btn_sell.add_theme_color_override("font_hover_color", Color.WHITE)
 	btn_sell.pressed.connect(_on_sell)
 
+	# First-game hint banner above the bottom bar.
+	hint_panel = PanelContainer.new()
+	hint_panel.visible = false
+	hint_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var hint_box := _box("button_yellow")
+	hint_box.content_margin_left = 18
+	hint_box.content_margin_right = 18
+	hint_box.content_margin_top = 8
+	hint_box.content_margin_bottom = 12
+	hint_panel.add_theme_stylebox_override("panel", hint_box)
+	root.add_child(hint_panel)
+	hint_label = Label.new()
+	hint_label.add_theme_font_size_override("font_size", 17)
+	hint_label.add_theme_color_override("font_color", Color("3a2a00"))
+	hint_label.add_theme_constant_override("outline_size", 0)
+	hint_panel.add_child(hint_label)
+
 	# Start / pause / game over screen.
 	overlay = ColorRect.new()
 	overlay.color = Color(0, 0, 0, 0.72)
@@ -643,6 +796,23 @@ func _build_ui() -> void:
 		b.add_theme_stylebox_override("normal", _box("button_green"))
 		b.add_theme_stylebox_override("hover", _box("button_green"))
 		b.pressed.connect(_new_game.bind(d))
+	var settings := HBoxContainer.new()
+	settings.alignment = BoxContainer.ALIGNMENT_CENTER
+	settings.add_theme_constant_override("separation", 14)
+	box.add_child(settings)
+	music_slider = _slider(settings, "Music", music_volume)
+	music_slider.value_changed.connect(_on_music_volume)
+	sfx_slider = _slider(settings, "Sounds", sfx_volume)
+	sfx_slider.value_changed.connect(_on_sfx_volume)
+	var help := _button(settings, 150)
+	help.text = "Show hints"
+	help.custom_minimum_size.y = 44
+	help.pressed.connect(func():
+		hints_done = false
+		hint_step = 0
+		_save_settings()
+		_play("click"))
+
 	var resume := _button(row, 150)
 	resume.custom_minimum_size.y = 64
 	resume.text = "Resume"
@@ -663,6 +833,8 @@ func _refresh_ui() -> void:
 	if sim == null:
 		return
 	lbl_me.text = "You  %d lives  %d gold  +%d" % [me.lives, me.gold, me.income]
+	lbl_me.add_theme_color_override("font_color",
+		Color("ff6b6b") if hurt_time > 0.0 else Color.WHITE)
 	lbl_drop.text = "Gold drop in %.0f" % ceilf(sim.drop_timer)
 	if toast_time > 0.0:
 		lbl_drop.text = toast
@@ -677,7 +849,7 @@ func _refresh_ui() -> void:
 		var b: Button = troop_buttons[type]
 		b.text = "%s\n%d  +%d" % [spec.name, spec.cost, spec.income]
 		b.modulate = Color.WHITE if me.gold >= spec.cost else Color(1, 1, 1, 0.6)
-	btn_speed.text = "Speed\n%dX" % speed
+	btn_speed.text = "Fast\n%s" % ("On" if speed == 2 else "Off")
 	btn_mute.text = "Muted" if muted else "Sound"
 	_refresh_tower_panel()
 
@@ -730,6 +902,22 @@ func _button(parent: Control, width: int) -> Button:
 	b.add_theme_constant_override("icon_max_width", 34)
 	parent.add_child(b)
 	return b
+
+
+func _slider(parent: Control, text: String, value: float) -> HSlider:
+	var l := _label(18)
+	l.text = text
+	parent.add_child(l)
+	var sl := HSlider.new()
+	sl.min_value = 0.0
+	sl.max_value = 1.0
+	sl.step = 0.05
+	sl.value = value
+	sl.custom_minimum_size = Vector2(160, 40)
+	sl.focus_mode = Control.FOCUS_NONE
+	sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	parent.add_child(sl)
+	return sl
 
 
 func _spacer(parent: Control) -> void:

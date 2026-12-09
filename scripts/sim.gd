@@ -116,6 +116,7 @@ func build(side: Side, type: String, pos: Vector2) -> bool:
 	side.gold -= cost
 	side.towers.append({"type": type, "pos": pos, "cooldown": 0.0, "aim": Vector2.RIGHT,
 		"level": 1, "spent": cost})
+	effects.append({"kind": "build", "pos": pos, "ttl": 0.35, "max": 0.35})
 	side.towers_built += 1
 	return true
 
@@ -184,6 +185,7 @@ func step(delta: float) -> void:
 		drop_timer += Balance.DROP_INTERVAL
 		for s in sides:
 			s.gold += s.income
+			events.append({"kind": "drop", "side": s.id, "amount": s.income})
 
 	for s in sides:
 		_move_troops(s, delta)
@@ -213,9 +215,11 @@ func _move_troops(side: Side, delta: float) -> void:
 		side.troops.append({
 			"type": q.type, "hp": q.hp, "max_hp": q.hp,
 			"dist": 0.0, "pos": side.lane.position_at(0.0), "slow": 0.0, "slow_time": 0.0,
+			"flash": 0.0,
 		})
 	var arrived := []
 	for t in side.troops:
+		t.flash -= delta
 		var speed: float = Balance.TROOPS[t.type].speed
 		if t.slow_time > 0.0:
 			t.slow_time -= delta
@@ -261,6 +265,7 @@ func _fire_towers(side: Side, delta: float) -> void:
 
 func _hit(t: Dictionary, spec: Dictionary) -> void:
 	t.hp -= Balance.hit_damage(spec.damage, Balance.TROOPS[t.type].armor)
+	t.flash = 0.1  # Renderer flashes the troop white briefly.
 	if spec.has("slow"):
 		t.slow = maxf(t.slow if t.slow_time > 0.0 else 0.0, spec.slow)
 		t.slow_time = maxf(t.slow_time, spec.slow_time)
@@ -293,6 +298,8 @@ func _remove_dead(side: Side) -> void:
 			var bounty: int = Balance.TROOPS[t.type].bounty
 			side.gold += bounty
 			events.append({"kind": "kill", "side": side.id})
+			effects.append({"kind": "death", "pos": t.pos, "ttl": 0.45, "max": 0.45,
+				"size": Balance.TROOPS[t.type].size})
 			effects.append({"kind": "bounty", "pos": t.pos, "amount": bounty,
 				"ttl": 0.8, "max": 0.8, "side": side.id})
 	side.troops = alive
