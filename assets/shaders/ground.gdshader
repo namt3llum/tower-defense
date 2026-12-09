@@ -1,8 +1,7 @@
 shader_type canvas_item;
 // Battlefield ground: soft noise grass on both halves (enemy side warmer and
-// darker), a small river between the halves, and a vignette that fades the
-// grass out beyond the 1280x720 world so wide and tall screens have no dead
-// bands. Kept cheap for WebGL2 / GLES3.
+// darker), a small river between the halves, and a light vignette beyond
+// the 1280x720 world so wide and tall screens have no dead bands. Kept cheap for WebGL2 / GLES3.
 
 uniform vec2 origin = vec2(0.0);          // World position of this rect's top-left.
 uniform vec2 world = vec2(1280.0, 720.0);
@@ -67,7 +66,7 @@ void fragment() {
 	// Fade beyond the world rect.
 	vec2 q = max(vec2(0.0), max(-p, p - world));
 	float outside = length(q);
-	col *= mix(1.0, 0.42, smoothstep(0.0, 160.0, outside));
+	col *= mix(1.0, 0.82, smoothstep(40.0, 320.0, outside));
 
 	float g = dot(col, vec3(0.299, 0.587, 0.114));
 	col = mix(col, vec3(g), desaturate);

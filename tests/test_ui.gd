@@ -83,10 +83,50 @@ func _process(_delta: float) -> bool:
 	var hud_floats: Array = main.floaters.filter(func(f): return f.hud)
 	check(hud_floats.size() == 1 and hud_floats[0].amount == 22, "close drops merge")
 
-	# Every tray button sits inside the world rect and is touch sized.
-	for b in main.tower_buttons.values() + main.troop_buttons.values():
-		check(b.size.y >= 56.0, "tray buttons are at least 56px tall")
-		check(Rect2(Vector2.ZERO, Sim.WORLD).encloses(Rect2(b.position, b.size)), "tray button inside world")
+	# Hints are hidden while the upgrade panel is open.
+	main.hints_done = false
+	main.hint_step = 0
+	main.hint_seen_step = 0
+	main.hint_age = 1.0
+	main.paused = false
+	check(main._hint_alpha() > 0.0, "hint shows")
+	main.selected_tower = me.towers[0]
+	check(main._hint_alpha() == 0.0, "hint hidden while the upgrade panel is open")
+	main.selected_tower = null
+
+	# Layout at phone/desktop 16:9, a 1024x768 tablet (logical 1280x960 at
+	# 0.8 scale) and a 1600x720 wide screen.
+	var cases := [[Vector2(1280, 720), 1.0, "16:9"], [Vector2(1280, 960), 0.8, "tablet"],
+		[Vector2(1600, 720), 1.0, "wide"]]
+	for c in cases:
+		var vp: Vector2 = c[0]
+		var s: float = c[1]
+		main._layout_for(vp, s)
+		var k: float = main.ui_k
+		var ui := Rect2(Vector2.ZERO, main.ui_size)
+		var rects: Array[Rect2] = []
+		for b in main.tower_buttons.values() + main.troop_buttons.values() + [main.btn_speed, main.btn_pause]:
+			var r := Rect2(b.position, b.size)
+			check(b.size.y * k * s >= 56.0, "%s: tray buttons at least 56px tall on screen" % c[2])
+			check(ui.encloses(r), "%s: tray button inside the screen" % c[2])
+			for o in rects:
+				check(not o.intersects(r), "%s: tray buttons don't overlap" % c[2])
+			rects.append(r)
+		# Text keeps at least its design size in physical pixels.
+		check(k * s >= 0.99, "%s: UI text not shrunk (k*s = %.2f)" % [c[2], k * s])
+		# The playing field sits between the HUD band and the tray.
+		var field_top: float = main.base_offset.y + main.FIELD_TOP
+		var field_bottom: float = main.base_offset.y + main.FIELD_BOTTOM
+		check(field_top >= main.HUD_H * k - 0.5, "%s: HUD clear of the field" % c[2])
+		check(field_bottom <= vp.y - main.TRAY1_H * k + 0.5 or main.two_rows,
+			"%s: tray clear of the field" % c[2])
+		if main.two_rows:
+			check(field_bottom <= main._tray_top() * k + 0.5, "%s: two-row tray clear of the field" % c[2])
+		print(c[2], " k=", k, " ui=", main.ui_size, " two_rows=", main.two_rows, " offset=", main.base_offset)
+	# On wide screens the tray groups go to the corners.
+	check(main.tray_groups[0].position.x <= 10.0 and main.tray_groups[2].end.x >= main.ui_size.x - 10.0,
+		"wide: tray groups spread to the screen edges")
+	main._layout()
 
 	print("ui tests done, failures: ", failures)
 	quit(1 if failures > 0 else 0)

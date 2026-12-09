@@ -65,6 +65,13 @@ static func width(s: String, size: int, font: Font = null) -> float:
 	return font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 
 
+## Largest size from `size` down to `min_size` at which `s` fits `max_w`.
+static func fit_size(s: String, max_w: float, size: int, min_size: int, font: Font = null) -> int:
+	while size > min_size and width(s, size, font) > max_w:
+		size -= 1
+	return size
+
+
 # --- Panels --------------------------------------------------------------------
 
 ## A dark rounded panel with a lighter top bevel and a soft shadow. `edge`
