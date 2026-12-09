@@ -37,6 +37,30 @@ const LIST := [
 			["bush", 80, 230], ["rock_a", 520, 215],
 		],
 	},
+	{
+		"name": "Stairs",
+		"points": [
+			Vector2(40, 90), Vector2(260, 90), Vector2(260, 150),
+			Vector2(480, 150), Vector2(480, 210), Vector2(700, 210),
+			Vector2(700, 275), Vector2(1190, 275),
+		],
+		"decor": [
+			["tree_big", 900, 160], ["rock_b", 120, 250], ["bush", 560, 90],
+			["tree_small", 1150, 110], ["rock_c", 360, 290],
+		],
+	},
+	{
+		"name": "Fortress",
+		"points": [
+			Vector2(40, 200), Vector2(560, 200), Vector2(560, 90),
+			Vector2(880, 90), Vector2(880, 290), Vector2(1110, 290),
+			Vector2(1110, 170),
+		],
+		"decor": [
+			["rock_b", 300, 110], ["tree_big", 720, 230], ["bush", 200, 290],
+			["rock_a", 1000, 150], ["tree_small", 1220, 300],
+		],
+	},
 ]
 
 

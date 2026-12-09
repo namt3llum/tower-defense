@@ -18,9 +18,13 @@ func _process(_delta: float) -> bool:
 	if frame == 5:
 		_shot("start")
 		main.map_index = int(OS.get_environment("MAP")) if OS.get_environment("MAP") != "" else 0
+		main.hints_done = false
 		main._new_game("Normal")
 		bot = AIPlayer.new(main.sim, main.me, 3)
-	elif frame > 5 and main.sim.winner < 0:
+	elif frame < 9:
+		if frame == 8:
+			_shot("hint")
+	elif frame > 8 and main.sim.winner < 0:
 		for i in 20:
 			bot.update(0.05)
 			main.ai.update(0.05)
@@ -38,7 +42,7 @@ func _process(_delta: float) -> bool:
 			main.show_hover = true
 		if frame == 110:
 			_shot("late")
-	elif frame > 5:
+	elif frame > 8:
 		if frame % 1 == 0 and not has_meta("end"):
 			set_meta("end", frame)
 		if frame == int(get_meta("end")) + 3:

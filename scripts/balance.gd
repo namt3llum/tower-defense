@@ -16,10 +16,10 @@ const SPAWN_SPACING := 0.3
 const TOWER_RADIUS := 16.0
 const PATH_WIDTH := 40.0
 
-## Each tower you own makes your next one cost this much more (0.15 = +15%).
+## Each tower you own makes your next one cost this much more (0.10 = +10%).
 ## Keeps defense from scaling forever, so games end. Each upgrade level
 ## counts as a tower, and upgrades get pricier the same way.
-const TOWER_COST_GROWTH := 0.15
+const TOWER_COST_GROWTH := 0.10
 
 ## Selling a tower refunds this share of everything spent on it.
 const SELL_REFUND := 0.6
@@ -43,22 +43,22 @@ const TOWERS := {
 	"gun": {
 		"name": "Gun", "cost": 60, "range": 115.0, "damage": 7.0,
 		"cooldown": 0.5, "splash": 0.0, "color": Color("6fa8dc"),
-		"blurb": "Fast shots",
+		"blurb": "fast shots, weak vs armor",
 	},
 	"cannon": {
-		"name": "Cannon", "cost": 95, "range": 130.0, "damage": 22.0,
-		"cooldown": 1.7, "splash": 40.0, "color": Color("b4a7d6"),
-		"blurb": "Splash",
+		"name": "Cannon", "cost": 95, "range": 130.0, "damage": 20.0,
+		"cooldown": 1.7, "splash": 36.0, "color": Color("b4a7d6"),
+		"blurb": "splash, great vs groups",
 	},
 	"frost": {
 		"name": "Frost", "cost": 80, "range": 110.0, "damage": 4.0,
 		"cooldown": 1.0, "splash": 45.0, "slow": 0.45, "slow_time": 1.6,
-		"color": Color("9fe3f0"), "blurb": "Slows",
+		"color": Color("9fe3f0"), "blurb": "slows troops in an area",
 	},
 	"sniper": {
 		"name": "Sniper", "cost": 120, "range": 200.0, "damage": 48.0,
 		"cooldown": 2.5, "splash": 0.0, "color": Color("e6c27a"),
-		"blurb": "Long range",
+		"blurb": "long range, beats armor",
 	},
 }
 
@@ -68,23 +68,29 @@ const TOWERS := {
 const TROOPS := {
 	"runner": {
 		"name": "Runner", "cost": 20, "hp": 70.0, "speed": 90.0, "armor": 0.0,
-		"income": 1, "bounty": 4, "damage": 1, "size": 9.0, "count": 1,
-		"blurb": "Cheap, fast",
+		"income": 1, "bounty": 8, "damage": 1, "size": 9.0, "count": 1,
+		"blurb": "cheap and fast",
 	},
 	"swarm": {
-		"name": "Swarm", "cost": 35, "hp": 34.0, "speed": 100.0, "armor": 0.0,
-		"income": 2, "bounty": 2, "damage": 1, "size": 7.0, "count": 3,
-		"blurb": "3 small troops",
+		"name": "Swarm", "cost": 35, "hp": 38.0, "speed": 100.0, "armor": 0.0,
+		"income": 2, "bounty": 4, "damage": 1, "size": 7.0, "count": 3,
+		"blurb": "3 small planes, weak to splash",
 	},
 	"knight": {
-		"name": "Knight", "cost": 42, "hp": 115.0, "speed": 65.0, "armor": 4.0,
-		"income": 2, "bounty": 8, "damage": 2, "size": 11.0, "count": 1,
-		"blurb": "Armored",
+		"name": "Knight", "cost": 42, "hp": 108.0, "speed": 65.0, "armor": 4.0,
+		"income": 2, "bounty": 16, "damage": 2, "size": 11.0, "count": 1,
+		"blurb": "armored, shrugs off Gun shots",
+	},
+	"medic": {
+		"name": "Medic", "cost": 40, "hp": 70.0, "speed": 70.0, "armor": 0.0,
+		"income": 2, "bounty": 12, "damage": 1, "size": 9.0, "count": 1,
+		"heal": 9.0, "heal_radius": 60.0,
+		"blurb": "heals nearby troops, Snipers hunt it",
 	},
 	"brute": {
-		"name": "Brute", "cost": 60, "hp": 180.0, "speed": 50.0, "armor": 0.0,
-		"income": 3, "bounty": 10, "damage": 3, "size": 14.0, "count": 1,
-		"blurb": "Tough, slow",
+		"name": "Brute", "cost": 60, "hp": 170.0, "speed": 50.0, "armor": 0.0,
+		"income": 3, "bounty": 20, "damage": 3, "size": 14.0, "count": 1,
+		"blurb": "tough and slow",
 	},
 }
 

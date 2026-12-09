@@ -90,11 +90,31 @@ func _test_rules() -> void:
 	sim5._hit(troop, Balance.tower_stats("frost", 1))
 	check(troop.slow_time > 0.0 and troop.slow > 0.0, "frost slows")
 
+	# Medics heal hurt troops nearby; snipers shoot medics first.
+	var sim6 := Sim.new()
+	var lane6 := sim6.sides[0]
+	sim6.summon(sim6.sides[1], "brute")
+	sim6.summon(sim6.sides[1], "medic")
+	for i in 30:
+		sim6.step(0.05)
+	check(lane6.troops.size() == 2, "brute and medic on the lane")
+	var brute6: Dictionary = lane6.troops[0]
+	brute6.hp = brute6.max_hp * 0.5
+	var before6: float = brute6.hp
+	for i in 10:
+		sim6.step(0.05)
+	check(brute6.hp > before6, "medic heals")
+	var tgt = sim6._pick_target(lane6, lane6.troops[0].pos, 500.0, false, "medic")
+	check(tgt != null and tgt.type == "medic", "sniper prefers medic")
+
 	# Every map builds valid, non-overlapping lanes.
 	for m in Maps.LIST.size():
 		var sm := Sim.new(m)
 		check(sm.sides[0].lane.length > 1000.0, "map %d lane length" % m)
 		check(AIPlayer.new(sm, sm.sides[0], 1)._spots.gun.size() > 20, "map %d has tower spots" % m)
+		for d in sm.sides[1].decor:
+			check(sm.sides[1].lane.distance_to(d.pos) > Balance.PATH_WIDTH / 2.0 + 8.0,
+				"map %d decor %s is off the path" % [m, d.kind])
 
 
 func _test_ai_games() -> void:
