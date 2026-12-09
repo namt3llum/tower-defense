@@ -17,6 +17,7 @@ func _process(_delta: float) -> bool:
 	frame += 1
 	if frame == 5:
 		_shot("start")
+		main.map_index = int(OS.get_environment("MAP")) if OS.get_environment("MAP") != "" else 0
 		main._new_game("Normal")
 		bot = AIPlayer.new(main.sim, main.me, 3)
 	elif frame > 5 and main.sim.winner < 0:
@@ -28,6 +29,13 @@ func _process(_delta: float) -> bool:
 		main.show_hover = true
 		if frame == 60:
 			_shot("mid")
+		if frame == 80 and not main.me.towers.is_empty():
+			main.selected_tower = main.me.towers[0]
+			main.show_hover = false
+		if frame == 82:
+			_shot("panel")
+			main.selected_tower = null
+			main.show_hover = true
 		if frame == 110:
 			_shot("late")
 	elif frame > 5:
