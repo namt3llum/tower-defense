@@ -112,6 +112,9 @@ func _test_rules() -> void:
 		var sm := Sim.new(m)
 		check(sm.sides[0].lane.length > 1000.0, "map %d lane length" % m)
 		check(AIPlayer.new(sm, sm.sides[0], 1)._spots.gun.size() > 20, "map %d has tower spots" % m)
+		for d in sm.sides[1].decor:
+			check(sm.sides[1].lane.distance_to(d.pos) > Balance.PATH_WIDTH / 2.0 + 8.0,
+				"map %d decor %s is off the path" % [m, d.kind])
 
 
 func _test_ai_games() -> void:

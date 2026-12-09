@@ -122,6 +122,14 @@ func _load_assets() -> void:
 	add_child(music)
 
 
+## Pause when the app or browser tab goes to the background (phone call,
+## switching apps), so nobody comes back to a lost game.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
+		if sim != null and not paused and sim.winner < 0:
+			_on_pause()
+
+
 func _new_game(difficulty: String) -> void:
 	sim = Sim.new(map_index)
 	me = sim.sides[0]

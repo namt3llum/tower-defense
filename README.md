@@ -18,11 +18,12 @@ The first opponent is a computer AI. Online multiplayer may come later.
 Step 3 of 4: real art and sound, more units, upgrades and maps. You play the bottom half against a computer opponent on the top half.
 
 - **Towers:** Gun (fast shots, weak against armor), Cannon (splash), Frost (slows troops in an area) and Sniper (long range, big hits). Pick one at the bottom left, then tap anywhere on your side that isn't the path, a tree or a rock. Tap a tower to upgrade it (up to level 3) or sell it for 60% back. 
-- **Troops:** Runner (cheap, fast, +1 gold per drop), Swarm (3 small planes, +2), Knight (armored, +2) and Brute (tough, slow, +3). Each one that gets through costs the computer lives.
+- **Troops:** Runner (cheap, fast, +1 gold per drop), Swarm (3 small planes, +2), Knight (armored, +2), Medic (heals nearby troops, +2; Snipers target it first) and Brute (tough, slow, +3). Each one that gets through costs the computer lives.
 - **Gold:** drops every 4 seconds. Tower kills pay a small bounty.
 - **Escalation:** troops summoned later in the game have more health, so defense alone can't hold forever. Matches last about 4 to 5 minutes. Tower kills pay a bounty, and each tower or upgrade makes the next cost 10% more.
-- **Maps:** Switchback, Zigzag and Hairpin. Both sides always get the same path, rotated.
+- **Maps:** Switchback, Zigzag, Hairpin, Stairs and Fortress. Both sides always get the same path, rotated.
 - **Computer:** Easy, Normal or Hard changes how fast it reacts and how well it plays. Each game it picks a style (Balanced, Turtle, Rusher or Builder, shown at the top right). It counters the troops and towers it sees, attacks in waves, and splits its gold between towers, upgrades and troops.
+- **Touch and keys:** on a touch screen, tap once to preview a tower and again to build it. On desktop: 1-4 pick a tower, Q W E R T summon, U upgrade, S sell, F fast, M mute, Space or Esc for the menu. The game pauses itself when the tab or app goes to the background.
 - **Help and settings:** the first game shows step-by-step hints (the menu can show them again). Music and sound volume live in the menu and are saved.
 
 Art, sound and music are CC0; see [CREDITS.md](CREDITS.md).
