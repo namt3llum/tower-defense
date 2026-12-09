@@ -119,6 +119,10 @@ func _process(_delta: float) -> bool:
 			for o in rects:
 				check(not o.intersects(r), "%s: tray buttons don't overlap" % c[2])
 			rects.append(r)
+		if main.two_rows:
+			# The two-row tray uses most of the width, no wide empty sides.
+			check(main.tray_groups[1].size.x >= main.ui_size.x * 0.75,
+				"%s: two-row tray spans most of the width" % c[2])
 		# Text keeps at least its design size in physical pixels.
 		check(k * s >= 0.99, "%s: UI text not shrunk (k*s = %.2f)" % [c[2], k * s])
 		# The playing field sits between the HUD band and the tray.

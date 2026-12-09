@@ -40,6 +40,11 @@ void fragment() {
 	float n = noise(p / 140.0) * 0.5 + noise(p / 46.0) * 0.32 + noise(p / 13.0) * 0.18;
 	vec3 base = p.y < split ? foe_grass : me_grass;
 	vec3 col = base * (0.84 + 0.30 * n);
+	// Broad light and shade patches (120-200px), about +-6% with the light
+	// ones a touch warmer, so open lawns have depth without any detail
+	// competing with the towers.
+	float lp = smoothstep(0.36, 0.64, noise(p / 170.0 + vec2(5.3, 1.7)));
+	col *= mix(vec3(0.93, 0.93, 0.95), vec3(1.06, 1.08, 0.99), lp);
 	// Grass blade speckles: a few lighter and darker 3px cells.
 	float s = hash(floor(p / 3.0));
 	col *= s > 0.965 ? 1.09 : (s < 0.03 ? 0.92 : 1.0);

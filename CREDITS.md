@@ -31,11 +31,14 @@ unchanged, except the towers and troops below.
   own colors and the game puts a team-colored disc under them. Runner is
   tile 247 (kept tan), Knight tile 245 turned to steel, Medic tile 246 turned
   white, and Brute tiles 268 + 291 (hull and turret) in light steel:
-  `troop_<type>.png`. Swarm is tile 271 (plane) in the team color with a
-  light rim: `troop_swarm_you.png` / `troop_swarm_foe.png`. Every troop gets
-  a dark outline.
+  `troop_<type>.png`. Swarm is tile 270 (the fighter plane) in the team
+  color with a light rim, drawn over a small team disc:
+  `troop_swarm_you.png` / `troop_swarm_foe.png`. Every troop gets a dark
+  outline.
 
-The grass (with its tufts, clover and flowers), river and dirt path are drawn in code
+The grass (with its tufts, clover, flowers and worn patches), river (with
+lily pads and reeds), dirt path (with cart ruts), cloud shadows and the
+hedge's dark bed are drawn in code
 (`assets/shaders/ground.gdshader` and `scripts/main.gd`). The HUD icons
 (coin, heart, gear) are vector shapes in `scripts/gfx.gd`.
 

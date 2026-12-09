@@ -8,14 +8,16 @@ color instead (gradient-mapped over Kenney's shading):
   Knight  tile 245, the green soldier, turned to steel armor
   Medic   tile 246, the grey soldier, turned white (the game adds a badge)
   Brute   tiles 268 + 291, tank hull and turret, turned to light steel
-Swarm   tile 271, the grey plane, turned light steel like the others; the
-        game puts it on a smaller team disc (it is drawn very small, so it
-        gets a thinner outline and no stripes).
+Swarm   tile 270, Kenney's slim fighter plane, baked once per team in the
+        team's own color (troop_swarm_you / troop_swarm_foe) with the
+        token edge every troop has: a light rim and a dark hairline round
+        the silhouette. It is drawn bigger than its small team disc, so the
+        plane shape, not the disc, is what you see.
 The units are drawn well inside their disc, so the draw scales here are
 small and the outline is sized for them.
 A dark outline about 2 screen pixels wide (at the size the game draws the
 sprite) is added so every silhouette reads on grass, dirt and the disc.
-Output: troop_<type>.png.
+Output: troop_<type>.png, and troop_swarm_you.png / troop_swarm_foe.png.
 Usage: python3 tools/bake_troops.py ~/kenney/td/PNG/Retina assets/sprites
 """
 import sys
@@ -37,10 +39,15 @@ TROOPS = {
     "medic": ([246], 0.38, [(COLORED, ("#8c99aa", "#dfe6ee", "#ffffff")),
                            (GREY, ("#a9b5c4", "#eef2f6", "#ffffff"))]),
     "brute": ([268, 291], 0.25, [(ALL, ("#3a4350", "#a7b2c1", "#eef2f6"))]),
-    "swarm": ([271], 0.1, [(ALL, ("#c3cedb", "#f4f6fa", "#ffffff"))]),
 }
 # Outline width in screen pixels at the draw scale.
-OUTLINE = {"swarm": 1.0}
+OUTLINE = {}
+# Swarm planes: (tile, draw scale, per-team ramps for the colored paint).
+SWARM = (270, 0.22, {
+    "you": ("#1d56b8", "#3d8bff", "#a9cdff"),
+    "foe": ("#9c1f28", "#f0464e", "#ffb0b4"),
+})
+RIM = (244, 246, 250)
 
 
 def hexc(h):
@@ -110,6 +117,21 @@ def canvas(parts):
     return im
 
 
+def token_outline(im, scale):
+    """Light rim, then a dark hairline, each ~1.2 screen px at `scale`."""
+    w = max(2, round(1.2 / scale))
+    mask = im.getchannel("A").point(lambda a: 255 if a >= 100 else 0)
+    rim = mask.filter(ImageFilter.MaxFilter(w * 2 + 1))
+    edge = rim.filter(ImageFilter.MaxFilter(w * 2 + 1))
+    out = Image.new("RGBA", im.size, (*INK, 0))
+    out.putalpha(edge.point(lambda a: 240 if a else 0))
+    light = Image.new("RGBA", im.size, (*RIM, 0))
+    light.putalpha(rim)
+    out.alpha_composite(light)
+    out.alpha_composite(im)
+    return out
+
+
 def main():
     src, dst = sys.argv[1], sys.argv[2]
     tile = lambda n: Image.open("%s/towerDefense_tile%03d.png" % (src, n)).convert("RGBA")
@@ -117,6 +139,11 @@ def main():
         im = canvas([recolor(tile(n), rules) for n in tiles])
         width = max(2, round(OUTLINE.get(kind, 2.0) / scale))
         outline(im, width).save("%s/troop_%s.png" % (dst, kind))
+    n, scale, ramps = SWARM
+    for team, ramp_cols in ramps.items():
+        im = canvas([recolor(tile(n), [(COLORED, ramp_cols),
+                                       (GREY, ("#5a6372", "#c3cedb", "#ffffff"))])])
+        token_outline(im, scale).save("%s/troop_swarm_%s.png" % (dst, team))
 
 
 if __name__ == "__main__":
