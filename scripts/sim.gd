@@ -218,6 +218,7 @@ func _move_troops(side: Side, delta: float) -> void:
 			"dist": 0.0, "pos": side.lane.position_at(0.0), "slow": 0.0, "slow_time": 0.0,
 			"flash": 0.0,
 		})
+	_heal(side, delta)
 	var arrived := []
 	for t in side.troops:
 		t.flash -= delta
@@ -244,7 +245,8 @@ func _fire_towers(side: Side, delta: float) -> void:
 		if tower.cooldown > 0.0:
 			continue
 		var spec := Balance.tower_stats(tower.type, tower.level)
-		var target = _pick_target(side, tower.pos, spec.range, tower.type == "frost")
+		var target = _pick_target(side, tower.pos, spec.range, tower.type == "frost",
+			"medic" if tower.type == "sniper" else "")
 		if target == null:
 			continue
 		tower.cooldown = spec.cooldown
@@ -264,6 +266,25 @@ func _fire_towers(side: Side, delta: float) -> void:
 				"tower": tower.type})
 
 
+## Medics heal the other troops near them, a little every step.
+func _heal(side: Side, delta: float) -> void:
+	for m in side.troops:
+		if m.type != "medic" or m.hp <= 0.0:
+			continue
+		var spec: Dictionary = Balance.TROOPS.medic
+		var healed := false
+		for t in side.troops:
+			if t != m and t.hp > 0.0 and t.hp < t.max_hp \
+					and t.pos.distance_to(m.pos) <= spec.heal_radius:
+				t.hp = minf(t.max_hp, t.hp + spec.heal * delta)
+				healed = true
+		m.heal_fx = m.get("heal_fx", 0.0) - delta
+		if healed and m.heal_fx <= 0.0:
+			m.heal_fx = 0.6
+			effects.append({"kind": "heal", "pos": m.pos, "radius": spec.heal_radius,
+				"ttl": 0.5, "max": 0.5})
+
+
 func _hit(t: Dictionary, spec: Dictionary) -> void:
 	t.hp -= Balance.hit_damage(spec.damage, Balance.TROOPS[t.type].armor)
 	t.flash = 0.1  # Renderer flashes the troop white briefly.
@@ -274,12 +295,18 @@ func _hit(t: Dictionary, spec: Dictionary) -> void:
 
 ## The living troop in range that is furthest along the path. Frost towers
 ## prefer troops that aren't slowed yet, so two frosts don't waste shots.
-func _pick_target(side: Side, pos: Vector2, rng: float, prefer_unslowed := false):
+## Snipers go for medics first.
+func _pick_target(side: Side, pos: Vector2, rng: float, prefer_unslowed := false,
+		prefer_type := ""):
 	var best = null
 	for t in side.troops:
 		if t.hp > 0.0 and t.pos.distance_to(pos) <= rng:
 			if best == null:
 				best = t
+				continue
+			if prefer_type != "" and (t.type == prefer_type) != (best.type == prefer_type):
+				if t.type == prefer_type:
+					best = t
 				continue
 			if prefer_unslowed and (t.slow_time > 0.3) != (best.slow_time > 0.3):
 				if best.slow_time > 0.3:

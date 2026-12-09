@@ -188,7 +188,9 @@ func _tower_type() -> String:
 		return "gun"
 	if _rng.randf() > skill:
 		return Balance.TOWERS.keys()[_rng.randi_range(0, Balance.TOWERS.size() - 1)]
-	var seen := {"runner": 0.0, "swarm": 0.0, "knight": 0.0, "brute": 0.0}
+	var seen := {}
+	for k in Balance.TROOPS:
+		seen[k] = 0.0
 	for t in side.troops:
 		seen[t.type] += 1.0
 	for q in side.queue:
@@ -199,7 +201,7 @@ func _tower_type() -> String:
 		"gun": 2.5 + seen.runner,
 		"cannon": 2.0 + seen.swarm * 2.0 + seen.knight,
 		"frost": 0.0 if counts.frost >= 2 else 1.2 + seen.brute * 0.5,
-		"sniper": 1.5 + seen.knight * 1.2 + seen.brute,
+		"sniper": 1.5 + seen.knight * 1.2 + seen.brute + seen.medic * 1.5,
 	}
 	return _weighted(w)
 
@@ -219,6 +221,7 @@ func _troop_plan(queued: int) -> String:
 		"runner": 2.0 + counts.sniper * 0.3,
 		"swarm": 0.6 + counts.sniper * 0.8 + counts.gun * 0.2,
 		"knight": 0.6 + counts.gun * 0.5,
+		"medic": 0.5 + (counts.gun + counts.cannon) * 0.25 - counts.sniper * 0.2,
 		"brute": (1.0 if queued < 4 else 3.0) + splash * 0.4,
 	}
 	match style:

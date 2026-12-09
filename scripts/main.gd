@@ -19,6 +19,7 @@ const TROOP_ART := {
 	"runner": {"tex": "runner", "scale": 1.0, "turn": 0.0},
 	"swarm": {"tex": "plane", "scale": 0.5, "turn": 0.0},
 	"knight": {"tex": "knight", "scale": 1.15, "turn": 0.0},
+	"medic": {"tex": "medic", "scale": 1.0, "turn": 0.0},
 	"brute": {"tex": "brute_body", "scale": 0.7, "turn": PI / 2.0},
 }
 
@@ -103,7 +104,7 @@ func _ready() -> void:
 func _load_assets() -> void:
 	for name in ["grass", "dirt", "sand", "base_tile", "tower_base", "gun", "cannon",
 			"frost", "sniper", "runner", "knight", "swarm", "brute_body", "plane",
-			"bullet", "rocket", "crater", "debris", "blast", "spark", "fire",
+			"bullet", "rocket", "crater", "debris", "blast", "spark", "fire", "medic",
 			"tree_big", "tree_small", "bush", "rock_a", "rock_b", "rock_c"]:
 		tex[name] = load("res://assets/sprites/%s.png" % name)
 	for name in ["shot_gun", "shot_cannon", "shot_frost", "shot_sniper", "base_hit",
@@ -312,8 +313,9 @@ func _on_mute() -> void:
 
 # --- Input -------------------------------------------------------------------
 
-## Desktop shortcuts: 1-4 pick a tower, Q W E R summon troops,
-## U upgrades and S sells the selected tower, Space or Esc opens the menu.
+## Desktop shortcuts: 1-4 pick a tower, Q W E R T summon troops,
+## U upgrades and S sells the selected tower, F toggles fast, M mutes,
+## Space or Esc opens the menu.
 func _shortcut(event: InputEventKey) -> void:
 	# On the start and game-over screens only the menu buttons work.
 	if overlay.visible and not overlay.find_child("Resume", true, false).visible:
@@ -329,9 +331,11 @@ func _shortcut(event: InputEventKey) -> void:
 		KEY_W: _on_troop_button(troops[1])
 		KEY_E: _on_troop_button(troops[2])
 		KEY_R: _on_troop_button(troops[3])
+		KEY_T: _on_troop_button(troops[4])
 		KEY_U: _on_upgrade()
 		KEY_S: _on_sell()
 		KEY_F: _on_speed()
+		KEY_M: _on_mute()
 		KEY_SPACE, KEY_ESCAPE: _on_pause()
 
 
@@ -610,6 +614,9 @@ func _draw_effects() -> void:
 				_text(e.pos + Vector2(-8, -14 - (1.0 - k) * 20), "+%d" % e.amount, c, 16)
 			"hit_base":
 				draw_arc(e.pos, 30 + (1.0 - k) * 30, 0, TAU, 32, Color(1, 0.2, 0.2, k), 4)
+			"heal":
+				draw_arc(e.pos, e.radius * (1.0 - k * 0.4), 0, TAU, 32, Color(0.5, 1, 0.5, k * 0.6), 2.0)
+				_text(e.pos + Vector2(-5, -12 - (1.0 - k) * 12), "+", Color(0.5, 1, 0.5, k), 18)
 			"death":
 				_sprite(tex.debris, e.pos, k, (e.size / 14.0) * (1.4 - k * 0.6),
 					Color(0.35, 0.3, 0.25, k))
@@ -733,7 +740,7 @@ func _build_ui() -> void:
 
 	var group := ButtonGroup.new()
 	for type in Balance.TOWERS:
-		var b := _button(bottom, 112)
+		var b := _button(bottom, 106)
 		b.toggle_mode = true
 		b.button_group = group
 		b.button_pressed = type == build_type
@@ -742,7 +749,7 @@ func _build_ui() -> void:
 		tower_buttons[type] = b
 	_spacer(bottom)
 	for type in Balance.TROOPS:
-		var b := _button(bottom, 112)
+		var b := _button(bottom, 106)
 		b.icon = tex[TROOP_ART[type].tex]
 		b.add_theme_stylebox_override("normal", _box("button_blue"))
 		b.add_theme_stylebox_override("hover", _box("button_blue"))
@@ -753,11 +760,9 @@ func _build_ui() -> void:
 		b.pressed.connect(_on_troop_button.bind(type))
 		troop_buttons[type] = b
 	_spacer(bottom)
-	btn_speed = _button(bottom, 70)
+	btn_speed = _button(bottom, 62)
 	btn_speed.pressed.connect(_on_speed)
-	btn_mute = _button(bottom, 64)
-	btn_mute.pressed.connect(_on_mute)
-	btn_pause = _button(bottom, 70)
+	btn_pause = _button(bottom, 62)
 	btn_pause.text = "Menu"
 	btn_pause.pressed.connect(_on_pause)
 
@@ -862,6 +867,9 @@ func _build_ui() -> void:
 	music_slider.value_changed.connect(_on_music_volume)
 	sfx_slider = _slider(settings, "Sounds", sfx_volume)
 	sfx_slider.value_changed.connect(_on_sfx_volume)
+	btn_mute = _button(settings, 110)
+	btn_mute.custom_minimum_size.y = 44
+	btn_mute.pressed.connect(_on_mute)
 	var help := _button(settings, 150)
 	help.text = "Show hints"
 	help.custom_minimum_size.y = 44
@@ -908,7 +916,7 @@ func _refresh_ui() -> void:
 		b.text = "%s\n%d  +%d" % [spec.name, spec.cost, spec.income]
 		b.modulate = Color.WHITE if me.gold >= spec.cost else Color(1, 1, 1, 0.6)
 	btn_speed.text = "Fast\n%s" % ("On" if speed == 2 else "Off")
-	btn_mute.text = "Muted" if muted else "Sound"
+	btn_mute.text = "Unmute" if muted else "Mute all"
 	_refresh_tower_panel()
 
 

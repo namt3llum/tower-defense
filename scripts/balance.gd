@@ -77,12 +77,18 @@ const TROOPS := {
 		"blurb": "3 small planes, weak to splash",
 	},
 	"knight": {
-		"name": "Knight", "cost": 42, "hp": 115.0, "speed": 65.0, "armor": 4.0,
+		"name": "Knight", "cost": 42, "hp": 108.0, "speed": 65.0, "armor": 4.0,
 		"income": 2, "bounty": 16, "damage": 2, "size": 11.0, "count": 1,
 		"blurb": "armored, shrugs off Gun shots",
 	},
+	"medic": {
+		"name": "Medic", "cost": 40, "hp": 70.0, "speed": 70.0, "armor": 0.0,
+		"income": 2, "bounty": 12, "damage": 1, "size": 9.0, "count": 1,
+		"heal": 9.0, "heal_radius": 60.0,
+		"blurb": "heals nearby troops, Snipers hunt it",
+	},
 	"brute": {
-		"name": "Brute", "cost": 60, "hp": 180.0, "speed": 50.0, "armor": 0.0,
+		"name": "Brute", "cost": 60, "hp": 170.0, "speed": 50.0, "armor": 0.0,
 		"income": 3, "bounty": 20, "damage": 3, "size": 14.0, "count": 1,
 		"blurb": "tough and slow",
 	},
