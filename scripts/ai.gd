@@ -1,8 +1,10 @@
 class_name AIPlayer
 extends RefCounted
 ## A simple computer opponent. Every so often it looks at the threat on its
-## own lane and the opponent's economy, then either builds a tower or
+## own lane and the opponent's economy, then builds or upgrades a tower or
 ## summons troops. Tower spots are scored by how much path they cover.
+## It counters what it sees: armored troops get cannons and snipers, swarms
+## get splash; lots of guns get knights, lots of splash gets brutes.
 
 var sim: Sim
 var side: Side
@@ -12,7 +14,12 @@ var _rng := RandomNumberGenerator.new()
 ## Candidate tower spots per tower type, best first: [{pos, score}]
 var _spots := {}
 ## What we are saving up for next (keeps the AI from dithering).
+## A tower type, a troop type, or "upgrade".
 var _plan := ""
+var _upgrade_target = null
+## For balance tests: limit this AI to one troop or tower type ("" = any).
+var only_troop := ""
+var only_tower := ""
 
 
 func _init(p_sim: Sim, p_side: Side, seed_value: int = -1) -> void:
@@ -55,21 +62,27 @@ func _think() -> void:
 	if _plan == "":
 		_plan = _choose_plan()
 	var done := false
-	match _plan:
-		"gun", "cannon":
-			if side.gold < sim.tower_cost(side, _plan):
-				return
-			var spot = _best_spot(_plan)
-			done = spot != null and sim.build(side, _plan, spot)
-			if spot == null:
-				done = true  # Nowhere left to build; pick something else.
-		_:
-			# Send troops in a burst: bunched troops overwhelm towers better
-			# than a trickle, and it keeps the AI spending its income.
-			var budget := int(side.gold * _rng.randf_range(0.6, 1.0))
-			while budget >= Balance.TROOPS[_plan].cost and sim.summon(side, _plan):
-				budget -= Balance.TROOPS[_plan].cost
-				done = true
+	if _plan == "upgrade":
+		if _upgrade_target == null or not side.towers.has(_upgrade_target) \
+				or sim.upgrade_cost(_upgrade_target) < 0:
+			done = true
+		elif side.gold >= sim.upgrade_cost(_upgrade_target):
+			done = sim.upgrade(side, _upgrade_target)
+	elif Balance.TOWERS.has(_plan):
+		if side.gold < sim.tower_cost(side, _plan):
+			return
+		var spot = _best_spot(_plan)
+		done = spot != null and sim.build(side, _plan, spot)
+		if spot == null:
+			done = true  # Nowhere left to build; pick something else.
+	else:
+		# Send troops in a burst: bunched troops overwhelm towers better
+		# than a trickle, and it keeps the AI spending its income.
+		var budget := int(side.gold * _rng.randf_range(0.6, 1.0))
+		var cost: int = Balance.TROOPS[_plan].cost
+		while budget >= cost and sim.summon(side, _plan):
+			budget -= cost
+			done = true
 	if done:
 		_plan = ""
 
@@ -87,7 +100,7 @@ func _choose_plan() -> String:
 		incoming_hp += t.hp
 		danger = maxf(danger, t.dist / side.lane.length)
 	var dps := side.total_dps()
-	var wanted_dps := 8.0 + enemy_hp_rate * 0.55 + incoming_hp * 0.04
+	var wanted_dps := 8.0 + enemy_hp_rate * 0.65 + incoming_hp * 0.04
 	if danger > 0.75 and incoming_hp > dps * 3.0:
 		wanted_dps *= 1.3
 
@@ -95,20 +108,112 @@ func _choose_plan() -> String:
 	# waiting, more won't arrive any sooner, so spend on defense instead.
 	var queued := enemy.queue.size()
 	if queued > 12:
-		return "cannon" if _rng.randf() < 0.5 else "gun"
+		return _defense_plan(true)
 
 	if dps < wanted_dps:
-		var type := "gun"
-		if side.towers.size() >= 2 and _rng.randf() < 0.4:
-			type = "cannon"
-		# Towers get pricier the more we own. Past a point, saving up for one
-		# costs more than it's worth, so put the gold into troops instead.
-		if sim.tower_cost(side, type) <= side.income * 5 + 60:
-			return type
-	var brute_odds := 0.45 if queued < 4 else 0.9
-	if side.gold >= Balance.TROOPS.brute.cost and _rng.randf() < brute_odds:
-		return "brute"
-	return "runner"
+		var plan := _defense_plan(false)
+		if plan != "":
+			return plan
+	return _troop_plan(queued)
+
+
+## Pick between a new tower and upgrading one, by damage gained per gold.
+## Returns "" if neither is worth saving for right now.
+func _defense_plan(force: bool) -> String:
+	var type := _tower_type()
+	var new_cost := sim.tower_cost(side, type)
+	# A new tower also covers more of the path, so it counts for more.
+	var new_value: float = _tower_dps(type, 1) * 1.3 / new_cost
+	var best_up = null
+	var best_value := 0.0
+	for t in side.towers:
+		var c := sim.upgrade_cost(t)
+		if c < 0:
+			continue
+		var gain := _tower_dps(t.type, t.level + 1) - _tower_dps(t.type, t.level)
+		# Range also grows, which the dps number doesn't show.
+		var value := gain * 1.15 / c
+		if value > best_value:
+			best_value = value
+			best_up = t
+	if best_up != null and best_value >= new_value:
+		_upgrade_target = best_up
+		return "upgrade"
+	# Towers get pricier the more we own. Past a point, saving up for one
+	# costs more than it's worth, so put the gold into troops instead.
+	if force or new_cost <= side.income * 5 + Balance.TOWERS[type].cost:
+		return type
+	if best_up != null:
+		_upgrade_target = best_up
+		return "upgrade"
+	return ""
+
+
+func _tower_dps(type: String, level: int) -> float:
+	var s := Balance.tower_stats(type, level)
+	return s.damage / s.cooldown * (1.5 if s.splash > 0.0 else 1.0)
+
+
+## Which tower to build next, countering what the enemy has been sending.
+func _tower_type() -> String:
+	if only_tower != "":
+		return only_tower
+	if side.towers.size() < 2:
+		return "gun"
+	var seen := {"runner": 0.0, "swarm": 0.0, "knight": 0.0, "brute": 0.0}
+	for t in side.troops:
+		seen[t.type] += 1.0
+	for q in side.queue:
+		seen[q.type] += 1.0
+	seen.swarm /= 3.0
+	var counts := _tower_counts()
+	var w := {
+		"gun": 2.5 + seen.runner,
+		"cannon": 2.0 + seen.swarm * 2.0 + seen.knight,
+		"frost": 0.0 if counts.frost >= 2 else 1.2 + seen.brute * 0.5,
+		"sniper": 1.5 + seen.knight * 1.2 + seen.brute,
+	}
+	return _weighted(w)
+
+
+## Which troop to send, countering the enemy's towers.
+func _troop_plan(queued: int) -> String:
+	if only_troop != "":
+		return only_troop
+	var enemy := sim.opponent(side)
+	var counts := {"gun": 0, "cannon": 0, "frost": 0, "sniper": 0}
+	for t in enemy.towers:
+		counts[t.type] += t.level
+	var splash: float = counts.cannon + counts.frost
+	var w := {
+		"runner": 2.0 + counts.sniper * 0.3,
+		"swarm": 0.6 + counts.sniper * 0.8 + counts.gun * 0.2,
+		"knight": 0.6 + counts.gun * 0.5,
+		"brute": (1.0 if queued < 4 else 3.0) + splash * 0.4,
+	}
+	for type in w:
+		if side.gold < Balance.TROOPS[type].cost and type != "runner":
+			w[type] *= 0.3
+	return _weighted(w)
+
+
+func _tower_counts() -> Dictionary:
+	var counts := {"gun": 0, "cannon": 0, "frost": 0, "sniper": 0}
+	for t in side.towers:
+		counts[t.type] += 1
+	return counts
+
+
+func _weighted(w: Dictionary) -> String:
+	var total := 0.0
+	for k in w:
+		total += w[k]
+	var r := _rng.randf() * total
+	for k in w:
+		r -= w[k]
+		if r <= 0.0:
+			return k
+	return w.keys()[0]
 
 
 func _best_spot(type: String):

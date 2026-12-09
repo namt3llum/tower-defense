@@ -25,7 +25,7 @@ func _test_rules() -> void:
 	var on_path := me.lane.points[1]
 	check(not sim.build(me, "gun", on_path), "cannot build on the path")
 	check(not sim.build(me, "gun", Vector2(640, 150)), "cannot build in enemy field")
-	var spot := Vector2(470, 500)
+	var spot := Vector2(560, 500)
 	check(sim.is_valid_spot(me, spot), "middle of player field is buildable")
 	check(sim.build(me, "gun", spot), "build gun")
 	check(me.gold == Balance.START_GOLD - 60, "gun costs gold")
@@ -65,12 +65,44 @@ func _test_rules() -> void:
 	check(me3.lives == Balance.START_LIVES, "towers stop a runner")
 	check(me3.gold >= before + Balance.TROOPS.runner.bounty, "kill pays bounty")
 
+	# Upgrades and selling.
+	var sim4 := Sim.new()
+	var me4 := sim4.sides[0]
+	me4.gold = 1000
+	sim4.build(me4, "gun", spot)
+	var tw: Dictionary = me4.towers[0]
+	var up := sim4.upgrade_cost(tw)
+	check(up == Balance.upgrade_cost("gun", 2, 1), "upgrade price")
+	check(sim4.upgrade(me4, tw) and tw.level == 2, "upgrade to level 2")
+	check(sim4.upgrade(me4, tw) and tw.level == 3, "upgrade to level 3")
+	check(not sim4.upgrade(me4, tw), "no upgrade past max level")
+	check(Balance.tower_stats("gun", 3).damage > Balance.TOWERS.gun.damage, "upgrade adds damage")
+	var g := me4.gold
+	var value := sim4.sell_value(tw)
+	check(sim4.sell(me4, tw) and me4.towers.is_empty() and me4.gold == g + value, "sell refunds")
+
+	# Swarm sends several troops; armor blunts weak hits; frost slows.
+	var sim5 := Sim.new()
+	sim5.summon(sim5.sides[1], "swarm")
+	check(sim5.sides[0].queue.size() == Balance.TROOPS.swarm.count, "swarm queues several troops")
+	check(Balance.hit_damage(7.0, 5.0) < 3.0 and Balance.hit_damage(48.0, 4.0) == 44.0, "armor")
+	var troop := {"type": "brute", "hp": 100.0, "slow": 0.0, "slow_time": 0.0}
+	sim5._hit(troop, Balance.tower_stats("frost", 1))
+	check(troop.slow_time > 0.0 and troop.slow > 0.0, "frost slows")
+
+	# Every map builds valid, non-overlapping lanes.
+	for m in Maps.LIST.size():
+		var sm := Sim.new(m)
+		check(sm.sides[0].lane.length > 1000.0, "map %d lane length" % m)
+		check(AIPlayer.new(sm, sm.sides[0], 1)._spots.gun.size() > 20, "map %d has tower spots" % m)
+
 
 func _test_ai_games() -> void:
 	var wins := [0, 0]
 	var lengths := []
-	for g in GAMES:
-		var sim := Sim.new()
+	var used := {}
+	for g in GAMES * Maps.LIST.size():
+		var sim := Sim.new(g % Maps.LIST.size())
 		var a := AIPlayer.new(sim, sim.sides[0], g * 2)
 		var b := AIPlayer.new(sim, sim.sides[1], g * 2 + 1)
 		while sim.winner < 0 and sim.time < 900.0:
@@ -78,6 +110,10 @@ func _test_ai_games() -> void:
 			b.update(0.05)
 			sim.step(0.05)
 		lengths.append(int(sim.time))
+		for side in sim.sides:
+			for t in side.towers:
+				var k: String = "%s L%d" % [t.type, t.level]
+				used[k] = used.get(k, 0) + 1
 		if sim.winner >= 0:
 			wins[sim.winner] += 1
 		var s0 := sim.sides[0]
@@ -85,5 +121,8 @@ func _test_ai_games() -> void:
 		print("game %d: winner %d at %ds | towers %d/%d troops %d/%d income %d/%d" % [
 			g, sim.winner, sim.time, s0.towers.size(), s1.towers.size(),
 			s0.troops_sent, s1.troops_sent, s0.income, s1.income])
+		print("   sent ", s0.sent_by_type, " / ", s1.sent_by_type)
+		print("   leaked ", s0.leaked_by_type, " / ", s1.leaked_by_type)
 	print("wins ", wins, " lengths ", lengths)
-	check(wins[0] + wins[1] >= GAMES - 1, "most AI-vs-AI games finish within 15 minutes")
+	print("towers standing at the end: ", used)
+	check(wins[0] + wins[1] >= lengths.size() - 1, "most AI-vs-AI games finish within 15 minutes")

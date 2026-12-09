@@ -15,16 +15,19 @@ var drop_timer := Balance.DROP_INTERVAL
 var winner := -1
 ## Short-lived visual events (shots, explosions) for the renderer.
 var effects: Array = []
+## Things that happened this step, for sounds: {kind, side, tower?}.
+## The renderer empties it after reading.
+var events: Array = []
 
 
-func _init() -> void:
-	# The computer's lane runs left to right across the top field. The
-	# player's lane is the same path rotated 180 degrees, so it is fair.
-	var top := PackedVector2Array([
-		Vector2(40, 290), Vector2(300, 290), Vector2(300, 100),
-		Vector2(640, 100), Vector2(640, 290), Vector2(980, 290),
-		Vector2(980, 110), Vector2(1190, 110),
-	])
+var map_index := 0
+
+
+func _init(p_map: int = 0) -> void:
+	# The computer's lane runs across the top field. The player's lane is
+	# the same path rotated 180 degrees, so it is fair.
+	map_index = p_map
+	var top := PackedVector2Array(Maps.LIST[p_map].points)
 	var bottom := PackedVector2Array()
 	for p in top:
 		bottom.append(Vector2(WORLD.x - p.x, 688.0 - p.y))
@@ -45,6 +48,20 @@ func _init() -> void:
 
 	sides = [player, ai]
 
+	var rng := RandomNumberGenerator.new()
+	rng.seed = p_map
+	for d in Maps.LIST[p_map].get("decor", []):
+		var top_pos := Vector2(d[1], d[2])
+		var big: bool = d[0] in ["tree_big", "rock_b"]
+		var item := {"kind": d[0], "radius": 26.0 if big else 18.0,
+			"angle": rng.randf() * TAU, "scale": 0.8 if big else 0.75}
+		var a := item.duplicate()
+		a.pos = top_pos
+		ai.decor.append(a)
+		var b := item.duplicate()
+		b.pos = Vector2(WORLD.x - top_pos.x, 688.0 - top_pos.y)
+		player.decor.append(b)
+
 
 func opponent(side: Side) -> Side:
 	return sides[1 - side.id]
@@ -53,7 +70,16 @@ func opponent(side: Side) -> Side:
 # --- Actions -------------------------------------------------------------
 
 func tower_cost(side: Side, type: String) -> int:
-	return Balance.tower_cost(side.towers.size(), type)
+	return Balance.tower_cost(defense_size(side), type)
+
+
+## Towers owned, counting each upgrade level as one more tower. Every tower
+## and upgrade gets pricier as this grows, so defense can't scale forever.
+func defense_size(side: Side) -> int:
+	var n := 0
+	for t in side.towers:
+		n += t.level
+	return n
 
 
 func hp_multiplier() -> float:
@@ -77,15 +103,54 @@ func is_valid_spot(side: Side, pos: Vector2) -> bool:
 	for t in side.towers:
 		if t.pos.distance_to(pos) < r * 2.0:
 			return false
+	for d in side.decor:
+		if d.pos.distance_to(pos) < d.radius + r:
+			return false
 	return true
 
 
 func build(side: Side, type: String, pos: Vector2) -> bool:
 	if winner >= 0 or not can_build(side, type, pos):
 		return false
-	side.gold -= tower_cost(side, type)
-	side.towers.append({"type": type, "pos": pos, "cooldown": 0.0, "aim": Vector2.RIGHT})
+	var cost := tower_cost(side, type)
+	side.gold -= cost
+	side.towers.append({"type": type, "pos": pos, "cooldown": 0.0, "aim": Vector2.RIGHT,
+		"level": 1, "spent": cost})
 	side.towers_built += 1
+	return true
+
+
+## Gold needed to take this tower to its next level, or -1 if maxed.
+func upgrade_cost(tower: Dictionary) -> int:
+	if tower.level >= Balance.MAX_LEVEL:
+		return -1
+	return Balance.upgrade_cost(tower.type, tower.level + 1, defense_size(_owner(tower)))
+
+
+func _owner(tower: Dictionary) -> Side:
+	return sides[0] if sides[0].towers.has(tower) else sides[1]
+
+
+func upgrade(side: Side, tower: Dictionary) -> bool:
+	var cost := upgrade_cost(tower)
+	if winner >= 0 or cost < 0 or side.gold < cost or not side.towers.has(tower):
+		return false
+	side.gold -= cost
+	tower.level += 1
+	tower.spent += cost
+	effects.append({"kind": "upgrade", "pos": tower.pos, "ttl": 0.5, "max": 0.5})
+	return true
+
+
+func sell_value(tower: Dictionary) -> int:
+	return int(tower.spent * Balance.SELL_REFUND)
+
+
+func sell(side: Side, tower: Dictionary) -> bool:
+	if winner >= 0 or not side.towers.has(tower):
+		return false
+	side.gold += sell_value(tower)
+	side.towers.erase(tower)
 	return true
 
 
@@ -97,9 +162,11 @@ func summon(side: Side, type: String) -> bool:
 	side.gold -= spec.cost
 	side.income += spec.income
 	side.troops_sent += 1
+	side.sent_by_type[type] = side.sent_by_type.get(type, 0) + 1
 	# Troops wait at the spawn and enter the lane one at a time, so a big
 	# burst doesn't stack on one spot (which made splash towers too strong).
-	opponent(side).queue.append({"type": type, "hp": spec.hp * hp_multiplier()})
+	for i in spec.count:
+		opponent(side).queue.append({"type": type, "hp": spec.hp * hp_multiplier()})
 	return true
 
 
@@ -109,6 +176,8 @@ func step(delta: float) -> void:
 	if winner >= 0:
 		return
 	time += delta
+	if events.size() > 500:
+		events.clear()  # Nobody is listening (headless tests).
 
 	drop_timer -= delta
 	if drop_timer <= 0.0:
@@ -137,15 +206,21 @@ func step(delta: float) -> void:
 func _move_troops(side: Side, delta: float) -> void:
 	side.spawn_timer -= delta
 	if side.spawn_timer <= 0.0 and not side.queue.is_empty():
-		side.spawn_timer = Balance.SPAWN_SPACING
 		var q: Dictionary = side.queue.pop_front()
+		# Swarms come out in a tight bunch; everything else spaced out.
+		var next_same: bool = not side.queue.is_empty() and side.queue[0].type == q.type
+		side.spawn_timer = Balance.SPAWN_SPACING * (0.35 if q.type == "swarm" and next_same else 1.0)
 		side.troops.append({
 			"type": q.type, "hp": q.hp, "max_hp": q.hp,
-			"dist": 0.0, "pos": side.lane.position_at(0.0),
+			"dist": 0.0, "pos": side.lane.position_at(0.0), "slow": 0.0, "slow_time": 0.0,
 		})
 	var arrived := []
 	for t in side.troops:
-		t.dist += Balance.TROOPS[t.type].speed * delta
+		var speed: float = Balance.TROOPS[t.type].speed
+		if t.slow_time > 0.0:
+			t.slow_time -= delta
+			speed *= 1.0 - t.slow
+		t.dist += speed * delta
 		if t.dist >= side.lane.length:
 			arrived.append(t)
 		else:
@@ -153,6 +228,8 @@ func _move_troops(side: Side, delta: float) -> void:
 	for t in arrived:
 		side.troops.erase(t)
 		side.lives = maxi(0, side.lives - Balance.TROOPS[t.type].damage)
+		side.leaked_by_type[t.type] = side.leaked_by_type.get(t.type, 0) + 1
+		events.append({"kind": "base_hit", "side": side.id})
 		effects.append({"kind": "hit_base", "pos": side.base_pos(), "ttl": 0.4, "max": 0.4})
 
 
@@ -161,30 +238,48 @@ func _fire_towers(side: Side, delta: float) -> void:
 		tower.cooldown -= delta
 		if tower.cooldown > 0.0:
 			continue
-		var spec: Dictionary = Balance.TOWERS[tower.type]
-		var target = _pick_target(side, tower.pos, spec.range)
+		var spec := Balance.tower_stats(tower.type, tower.level)
+		var target = _pick_target(side, tower.pos, spec.range, tower.type == "frost")
 		if target == null:
 			continue
 		tower.cooldown = spec.cooldown
 		tower.aim = (target.pos - tower.pos).normalized()
+		events.append({"kind": "shot", "side": side.id, "tower": tower.type})
 		if spec.splash > 0.0:
 			for t in side.troops:
 				if t.hp > 0.0 and t.pos.distance_to(target.pos) <= spec.splash:
-					t.hp -= spec.damage
-			effects.append({"kind": "boom", "from": tower.pos, "pos": target.pos,
-				"radius": spec.splash, "ttl": 0.3, "max": 0.3})
+					_hit(t, spec)
+			var kind := "frost" if spec.has("slow") else "boom"
+			effects.append({"kind": kind, "from": tower.pos, "pos": target.pos,
+				"radius": spec.splash, "ttl": 0.3, "max": 0.3, "tower": tower.type})
 		else:
-			target.hp -= spec.damage
+			_hit(target, spec)
 			effects.append({"kind": "shot", "from": tower.pos, "pos": target.pos,
-				"ttl": 0.08, "max": 0.08})
+				"ttl": 0.12 if tower.type == "sniper" else 0.08, "max": 0.1,
+				"tower": tower.type})
 
 
-## The living troop in range that is furthest along the path.
-func _pick_target(side: Side, pos: Vector2, rng: float):
+func _hit(t: Dictionary, spec: Dictionary) -> void:
+	t.hp -= Balance.hit_damage(spec.damage, Balance.TROOPS[t.type].armor)
+	if spec.has("slow"):
+		t.slow = maxf(t.slow if t.slow_time > 0.0 else 0.0, spec.slow)
+		t.slow_time = maxf(t.slow_time, spec.slow_time)
+
+
+## The living troop in range that is furthest along the path. Frost towers
+## prefer troops that aren't slowed yet, so two frosts don't waste shots.
+func _pick_target(side: Side, pos: Vector2, rng: float, prefer_unslowed := false):
 	var best = null
 	for t in side.troops:
 		if t.hp > 0.0 and t.pos.distance_to(pos) <= rng:
-			if best == null or t.dist > best.dist:
+			if best == null:
+				best = t
+				continue
+			if prefer_unslowed and (t.slow_time > 0.3) != (best.slow_time > 0.3):
+				if best.slow_time > 0.3:
+					best = t
+				continue
+			if t.dist > best.dist:
 				best = t
 	return best
 
@@ -197,6 +292,7 @@ func _remove_dead(side: Side) -> void:
 		else:
 			var bounty: int = Balance.TROOPS[t.type].bounty
 			side.gold += bounty
+			events.append({"kind": "kill", "side": side.id})
 			effects.append({"kind": "bounty", "pos": t.pos, "amount": bounty,
 				"ttl": 0.8, "max": 0.8, "side": side.id})
 	side.troops = alive
