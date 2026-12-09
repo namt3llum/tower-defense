@@ -22,6 +22,8 @@ var decor: Array = []
 var troops_sent := 0
 var towers_built := 0
 var sent_by_type := {}
+var kills := 0
+var gold_earned := 0  ## From drops and bounties.
 var leaked_by_type := {}  ## Enemy troops that reached our base, by type.
 
 

@@ -185,6 +185,7 @@ func step(delta: float) -> void:
 		drop_timer += Balance.DROP_INTERVAL
 		for s in sides:
 			s.gold += s.income
+			s.gold_earned += s.income
 			events.append({"kind": "drop", "side": s.id, "amount": s.income})
 
 	for s in sides:
@@ -297,6 +298,8 @@ func _remove_dead(side: Side) -> void:
 		else:
 			var bounty: int = Balance.TROOPS[t.type].bounty
 			side.gold += bounty
+			side.gold_earned += bounty
+			side.kills += 1
 			events.append({"kind": "kill", "side": side.id})
 			effects.append({"kind": "death", "pos": t.pos, "ttl": 0.45, "max": 0.45,
 				"size": Balance.TROOPS[t.type].size})

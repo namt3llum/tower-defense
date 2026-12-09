@@ -311,7 +311,33 @@ func _on_mute() -> void:
 
 # --- Input -------------------------------------------------------------------
 
+## Desktop shortcuts: 1-4 pick a tower, Q W E R summon troops,
+## U upgrades and S sells the selected tower, Space or Esc opens the menu.
+func _shortcut(event: InputEventKey) -> void:
+	# On the start and game-over screens only the menu buttons work.
+	if overlay.visible and not overlay.find_child("Resume", true, false).visible:
+		return
+	var towers := Balance.TOWERS.keys()
+	var troops := Balance.TROOPS.keys()
+	match event.keycode:
+		KEY_1, KEY_2, KEY_3, KEY_4:
+			var i: int = event.keycode - KEY_1
+			tower_buttons[towers[i]].button_pressed = true
+			_on_tower_button(towers[i])
+		KEY_Q: _on_troop_button(troops[0])
+		KEY_W: _on_troop_button(troops[1])
+		KEY_E: _on_troop_button(troops[2])
+		KEY_R: _on_troop_button(troops[3])
+		KEY_U: _on_upgrade()
+		KEY_S: _on_sell()
+		KEY_F: _on_speed()
+		KEY_SPACE, KEY_ESCAPE: _on_pause()
+
+
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		_shortcut(event)
+		return
 	if event is InputEventMouseMotion:
 		hover = to_local(event.position)
 		show_hover = true
@@ -360,6 +386,9 @@ func _on_tower_button(type: String) -> void:
 	build_type = type
 	selected_tower = null
 	_play("click", -6.0)
+	var spec: Dictionary = Balance.TOWERS[type]
+	toast = "%s: %s" % [spec.name, spec.blurb]
+	toast_time = 2.5
 	_refresh_ui()
 
 
@@ -368,6 +397,8 @@ func _on_troop_button(type: String) -> void:
 		return
 	if sim.summon(me, type):
 		_play("summon", -6.0)
+		toast = "%s sent: %s" % [Balance.TROOPS[type].name, Balance.TROOPS[type].blurb]
+		toast_time = 1.5
 		_float_text("+%d per drop" % Balance.TROOPS[type].income,
 			Vector2(260, 62) - base_offset, Color("8fe388"), 16, 0.9)
 	else:
@@ -421,8 +452,12 @@ func _on_map_button(index: int) -> void:
 func _on_game_over(winner: int) -> void:
 	var minutes := int(sim.time) / 60
 	var seconds := int(sim.time) % 60
-	var stats := "Time %d:%02d. You summoned %d troops and built %d towers.\nPlay again?" % [
-		minutes, seconds, me.troops_sent, me.towers_built]
+	var stats := "Time %d:%02d against the %s AI.\n" % [minutes, seconds, ai.style.capitalize()]
+	stats += "You: %d troops sent, %d towers built, %d kills, %d gold earned.\n" % [
+		me.troops_sent, me.towers_built, me.kills, me.gold_earned]
+	stats += "Computer: %d troops sent, %d towers built, %d kills, %d gold earned.\n" % [
+		foe.troops_sent, foe.towers_built, foe.kills, foe.gold_earned]
+	stats += "Play again?"
 	_play("win" if winner == me.id else "lose")
 	_show_overlay("You win!" if winner == me.id else "You lose", stats)
 
@@ -862,7 +897,7 @@ func _refresh_tower_panel() -> void:
 		return
 	var t: Dictionary = selected_tower
 	var spec: Dictionary = Balance.TOWERS[t.type]
-	lbl_tower.text = "%s  level %d/%d  (%s)" % [spec.name, t.level, Balance.MAX_LEVEL, spec.blurb]
+	lbl_tower.text = "%s  level %d/%d\n%s" % [spec.name, t.level, Balance.MAX_LEVEL, spec.blurb]
 	var cost := sim.upgrade_cost(t)
 	if cost < 0:
 		btn_upgrade.text = "Max level"
