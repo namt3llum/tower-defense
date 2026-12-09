@@ -11,24 +11,31 @@ const DIFFICULTIES := {
 	"Hard": {"think": 0.6, "skill": 1.0},
 }
 
-## Ground troops stand on a team-colored disc (the "toy" read: team at a
-## glance) and are drawn in their type's own colors on top, so the type
-## reads from the figure: a tan scout with speed streaks (Runner), a steel
+## Ground troops are tokens: a bright team-colored disc in a light rim
+## and a dark hairline (team at a glance, on grass or dirt), with the unit
+## drawn small enough on top that a solid band of team color shows around
+## it. The units are light, so they pop off the disc, and the type reads
+## from the figure: a tan scout with speed streaks (Runner), a steel
 ## soldier with a shield (Knight), a white medic with a green badge, and a
-## gunmetal tank (Brute). Swarm planes fly, so they have no disc and are
-## painted in the team color instead, with a plane-shaped shadow below.
-## Sprites are Kenney units baked by tools/bake_troops.py. `scale` is the
-## draw scale of the 160px bake, `disc` the disc radius (0: none), `icon`
-## the summon-button scale.
+## light steel tank (Brute, the biggest token). Swarm planes fly, so they
+## have no disc: they are painted in the team color with a light rim, with
+## a plane-shaped shadow below. Sprites are Kenney units baked by
+## tools/bake_troops.py. `scale` is the draw scale of the 160px bake, `disc`
+## the disc radius (0: none), `icon` the plane's summon-button scale.
 const TROOP_ART := {
-	"runner": {"scale": 0.44, "disc": 14.0, "icon": 0.44},
-	"swarm": {"scale": 0.22, "disc": 0.0, "icon": 0.27},
-	"knight": {"scale": 0.5, "disc": 17.0, "icon": 0.48},
-	"medic": {"scale": 0.48, "disc": 16.0, "icon": 0.46},
-	"brute": {"scale": 0.33, "disc": 23.0, "icon": 0.3},
+	"runner": {"scale": 0.36, "disc": 16.0},
+	"swarm": {"scale": 0.24, "disc": 0.0, "icon": 0.27},
+	"knight": {"scale": 0.4, "disc": 18.0},
+	"medic": {"scale": 0.38, "disc": 17.0},
+	"brute": {"scale": 0.25, "disc": 21.0},
 }
-const DISC_YOU := Color("2f6fe0")
-const DISC_FOE := Color("d9434a")
+## Token colors: a bright team fill inside a light rim and a dark hairline,
+## so the team pops off both grass and dirt and the light figure pops off
+## the fill.
+const DISC_YOU := Color("3d8bff")
+const DISC_FOE := Color("f0464e")
+const DISC_RIM := Color("f4f6fa")
+const DISC_EDGE := Color("10151f")
 ## Towers are Kenney's: a round stone base set in a team-colored rim, and
 ## the type's own turret on top, which turns toward its target (see
 ## tools/bake_turrets.py). TOWER_R is the drawn radius of the rim; towers
@@ -114,6 +121,9 @@ var hints_done := false     ## First-game hints were finished once.
 var hint_step := 0
 var hint_age := 0.0
 var hint_seen_step := -1
+var hint_quiet := 0.0       ## Seconds the hint stays held back (another message is up).
+var hint_fade := 1.0
+var hover_msg_at := -10.0   ## When the build preview last showed its own label.
 var music_slider: HSlider
 var sfx_slider: HSlider
 
@@ -124,7 +134,7 @@ var players: Array[AudioStreamPlayer] = []
 var music: AudioStreamPlayer
 var pebbles := {}           ## Path specks per side, rebuilt for each Sim.
 var pebbles_for: Sim
-var scatter := {}           ## Ground decals per side (visual only), rebuilt for each Sim.
+var scatter := {}           ## Ground detail per side (visual only), rebuilt for each Sim.
 
 var ground: ColorRect
 var ui: CanvasLayer
@@ -156,6 +166,7 @@ var income_punch := 0.0
 var hurt_vignette := 0.0
 var fx: Array = []          ## Visual-only effects (gate bursts).
 var swarm_count := 0        ## Planes drawn so far, for their V formation.
+var lane_count := {}        ## Troops drawn so far per lane, for their column offsets.
 var vrng := RandomNumberGenerator.new()  ## Visual randomness, kept apart from the game's.
 var touch_input := false    ## Last input was a touch (hides the keys line).
 var px_scale := 1.0         ## Physical pixels per world pixel.
@@ -181,7 +192,7 @@ func _ready() -> void:
 func _load_assets() -> void:
 	for name in ["base_tile", "tower_base_you", "tower_base_foe", "gun", "cannon", "frost",
 			"sniper", "debris", "blast", "spark", "fire", "tree_big", "tree_small", "bush",
-			"rock_a", "rock_b", "rock_c", "decal_ring", "decal_dots", "decal_star",
+			"rock_a", "rock_b", "rock_c",
 			"troop_runner", "troop_knight", "troop_medic", "troop_brute",
 			"troop_swarm_you", "troop_swarm_foe"]:
 		tex[name] = load("res://assets/sprites/%s.png" % name)
@@ -365,25 +376,22 @@ func _layout_tray() -> void:
 	var tw := TOWER_W
 	var cw := TROOP_W
 	if two_rows:
-		# Two rows stretched edge to edge (16px margins), with wider cards:
-		# Build + Fast/Menu on top, Send below.
-		var avail := u.x - 32.0
-		tw = floorf((avail - GUTTER - w[2] - PAD * 2 - GAP * 3) / 4.0)
-		cw = floorf((avail - PAD * 2 - GAP * 4) / 5.0)
-		var bw := PAD * 2 + tw * 4 + GAP * 3
-		var sw := PAD * 2 + cw * 5 + GAP * 4
+		# Two compact centered rows: Build + Fast/Menu on top, Send below.
+		# Cards keep their natural width, so nothing looks stretched.
 		var y2 := u.y - 6.0 - gh
 		var y1 := y2 - 26.0 - gh
-		var x1 := floorf((u.x - (bw + GUTTER + w[2])) / 2.0)
-		tray_groups.append(Rect2(x1, y1, bw, gh))
-		tray_groups.append(Rect2(floorf((u.x - sw) / 2.0), y2, sw, gh))
-		tray_groups.append(Rect2(x1 + bw + GUTTER, y1, w[2], gh))
+		var row1: float = w[0] + GUTTER + w[2]
+		var x1 := floorf((u.x - row1) / 2.0)
+		tray_groups.append(Rect2(x1, y1, w[0], gh))
+		tray_groups.append(Rect2(floorf((u.x - w[1]) / 2.0), y2, w[1], gh))
+		tray_groups.append(Rect2(x1 + w[0] + GUTTER, y1, w[2], gh))
 	else:
 		var y := u.y - 1.0 - gh
 		var total := _tray_width()
 		if u.x >= total + 100.0:
-			# Build pinned left, Fast/Menu pinned right, Send halfway between
-			# them, so the spare width is split evenly.
+			# Build pinned left, Fast/Menu pinned right (in thumb reach on
+			# wide phones), Send halfway between them. The groups sit in one
+			# continuous dark tray strip, so the gaps read as part of it.
 			var spare: float = (u.x - 20.0 - w[0] - w[1] - w[2]) / 2.0
 			tray_groups.append(Rect2(10, y, w[0], gh))
 			tray_groups.append(Rect2(floorf(10.0 + w[0] + spare), y, w[1], gh))
@@ -568,6 +576,16 @@ func _update_hints(delta: float) -> void:
 	if hint_seen_step != hint_step:
 		hint_seen_step = hint_step
 		hint_age = 0.0
+	# One message at a time: while a toast, a touch preview or the build
+	# preview's own label ("Need 55 more gold") is up, the hint fades out
+	# and waits, and comes back 1.5s after the other message clears.
+	if toast_time > 0.0 or pending_spot != null or anim - hover_msg_at < 0.15:
+		hint_quiet = 1.5
+	else:
+		hint_quiet = maxf(0.0, hint_quiet - delta)
+	hint_fade = move_toward(hint_fade, 0.0 if hint_quiet > 0.0 else 1.0, delta * (12.0 if hint_quiet > 0.0 else 5.0))
+	if hint_quiet > 0.0 and fmod(hint_age, HINT_CYCLE) < HINT_SHOW:
+		return
 	hint_age += delta
 
 
@@ -580,7 +598,7 @@ func _hint_alpha() -> float:
 	var t := fmod(hint_age, HINT_CYCLE)
 	if t > HINT_SHOW:
 		return 0.0
-	return clampf(minf(t * 5.0, (HINT_SHOW - t) * 5.0), 0.0, 1.0)
+	return clampf(minf(t * 5.0, (HINT_SHOW - t) * 5.0), 0.0, 1.0) * hint_fade
 
 
 ## The tray button the current hint is about, if any.
@@ -914,11 +932,14 @@ func _draw() -> void:
 	for pair in towers:
 		_draw_tower(pair[0], pair[1])
 	# Ground troops, then the planes flying over them.
+	# Within a lane the troop furthest along is drawn last, so a column
+	# reads front to back like a marching line.
 	for flying in [false, true]:
 		for s in sim.sides:
-			for t in s.troops:
-				if (t.type == "swarm") == flying:
-					_draw_troop(s, t)
+			var group: Array = s.troops.filter(func(t): return (t.type == "swarm") == flying)
+			group.sort_custom(func(a, b): return a.dist < b.dist)
+			for t in group:
+				_draw_troop(s, t)
 	_draw_effects()
 	# Base numbers go over the troops, so they stay readable in a crowd.
 	for s in sim.sides:
@@ -960,7 +981,9 @@ func _draw_lane(s: Side) -> void:
 	# lighter toward the middle (a soft inner shadow).
 	# Trodden grass along the path: a darker band, then the path's shadow.
 	for r in _lane_rects(s, half + 9.0):
-		draw_rect(r, Color(Color("3e6b2e"), 0.3))
+		draw_rect(r, Color(Color("3e6b2e"), 0.22))
+	for r in _lane_rects(s, half + 6.0):
+		draw_rect(r, Color(Color("3e6b2e"), 0.25))
 	for r in _lane_rects(s, half + 6.0):
 		draw_rect(Rect2(r.position + Vector2(0, 4), r.size), Color(0, 0, 0, 0.16))
 	var layers := [[half + 3.0, Color("7a4e25")], [half, Color("8f6235")],
@@ -975,50 +998,103 @@ func _draw_lane(s: Side) -> void:
 	_draw_spawn(s)
 
 
-## Purely visual ground detail: Kenney's grass decals (dark speckle
-## patches, and a few light clover speckles), scattered off the path. They sit under
-## everything, so towers can be built over them and they never hide units.
+## Purely visual ground detail, kept soft so units stay the most
+## contrasty thing on the field: lighter grass tufts, clover patches,
+## sprigs of tiny flowers (all drawn here: the Kenney pack has none) and a
+## few pebbles (Kenney's rocks, small). Placed off the path and away from the
+## base and the blocking decor. They sit under everything, so towers can
+## be built over them and they never hide units.
 func _draw_scatter(s: Side) -> void:
 	if not scatter.has(s.id):
 		scatter[s.id] = _make_scatter(s)
 	for d in scatter[s.id]:
-		_spr(self, tex[d.kind], d.pos, d.angle, d.scale, d.color)
+		match d.kind:
+			"tuft":
+				for b in d.blades:
+					draw_colored_polygon(PackedVector2Array([b[0] + Vector2(1, 1), b[1] + Vector2(1, 1),
+						b[2] + Vector2(2, 1)]), Color(0, 0, 0, 0.1))
+				for b in d.blades:
+					draw_colored_polygon(b, d.color)
+			"clover":
+				for c in d.leaves:
+					draw_circle(c[0] + Vector2(0.8, 1.4), c[1], Color(0, 0, 0, 0.1))
+				for c in d.leaves:
+					draw_circle(c[0], c[1], d.color)
+					draw_circle(c[0] + Vector2(-0.6, -0.8), c[1] * 0.45, d.hi)
+			"flowers":
+				for f in d.dots:
+					draw_circle(f[0] + Vector2(0.6, 1.0), f[1] + 0.4, Color(0, 0, 0, 0.12))
+					draw_circle(f[0], f[1], f[2])
+					draw_circle(f[0], f[1] * 0.4, Color("f2c94c"))
+			"pebble":
+				_spr(self, tex[d.tex], d.pos + Vector2(1, 2), d.angle, d.scale, Color(0, 0, 0, 0.18))
+				_spr(self, tex[d.tex], d.pos, d.angle, d.scale, d.color)
+			_:
+				_spr(self, tex[d.kind], d.pos, d.angle, d.scale, d.color)
 
 
 func _make_scatter(s: Side) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = sim.map_index * 31 + s.id * 7 + 3
 	var out := []
-	var field: Rect2 = s.field.grow(-12.0)
-	var dark := Color(0.12, 0.2, 0.08) if s == foe else Color(0.08, 0.2, 0.1)
+	var field: Rect2 = s.field.grow(-14.0)
+	var foe_side := s == foe
+	# Light, fresh greens a step above each half's grass.
+	var tuft := Color(0.6, 0.66, 0.3) if foe_side else Color(0.46, 0.72, 0.34)
 	var tries := 0
-	while out.size() < 34 and tries < 600:
+	while out.size() < 24 and tries < 900:
 		tries += 1
 		var p := Vector2(rng.randf_range(field.position.x, field.end.x), rng.randf_range(field.position.y, field.end.y))
-		if s.lane.distance_to(p) < Balance.PATH_WIDTH / 2.0 + 14.0:
+		if s.lane.distance_to(p) < Balance.PATH_WIDTH / 2.0 + 16.0:
 			continue
-		if p.distance_to(s.base_pos()) < 50.0:
+		if p.distance_to(s.base_pos()) < 56.0:
 			continue
 		var clear := true
 		for d in s.decor:
-			if p.distance_to(d.pos) < d.radius + 8.0:
+			if p.distance_to(d.pos) < d.radius + 14.0:
 				clear = false
 		for o in out:
-			if p.distance_to(o.pos) < 46.0:
+			if p.distance_to(o.pos) < 52.0:
 				clear = false
 		if not clear:
 			continue
 		var roll := rng.randf()
 		var item := {"pos": p, "angle": rng.randf() * TAU}
-		if roll < 0.3:
-			# Light clover speckles.
-			item.kind = "decal_dots"
-			item.scale = rng.randf_range(0.4, 0.6)
-			item.color = Color(Color("e8f5a0") if s == foe else Color("d8ffb0"), 0.55)
+		if roll < 0.45:
+			# A tuft of 3-5 blades, a little lighter than the grass.
+			item.kind = "tuft"
+			item.color = tuft.lightened(rng.randf_range(-0.04, 0.06))
+			item.blades = []
+			var n := rng.randi_range(4, 6)
+			for i in n:
+				var x := (i - (n - 1) / 2.0) * 3.0 + rng.randf_range(-0.6, 0.6)
+				var h := rng.randf_range(8.0, 12.0) * (1.0 - absf(x) * 0.05)
+				var lean := x * 0.55 + rng.randf_range(-1.2, 1.2)
+				var b0 := p + Vector2(x, 0)
+				item.blades.append(PackedVector2Array([b0 + Vector2(-1.7, 0), b0 + Vector2(1.7, 0),
+					b0 + Vector2(lean, -h)]))
+		elif roll < 0.7:
+			# A clover patch: a few round leaves, lighter than the grass.
+			item.kind = "clover"
+			item.color = tuft.darkened(0.06)
+			item.hi = Color(tuft.lightened(0.25), 0.8)
+			item.leaves = []
+			for i in rng.randi_range(4, 6):
+				var o := Vector2.RIGHT.rotated(rng.randf() * TAU) * rng.randf_range(0.0, 7.0)
+				item.leaves.append([p + o, rng.randf_range(2.6, 3.6)])
+		elif roll < 0.86:
+			# Three to five tiny flowers, white or pale yellow.
+			item.kind = "flowers"
+			item.dots = []
+			var col := Color("f4f1e4") if rng.randf() < 0.6 else Color("f7e9a0")
+			for i in rng.randi_range(3, 5):
+				var o := Vector2(rng.randf_range(-7, 7), rng.randf_range(-5, 5))
+				item.dots.append([p + o, rng.randf_range(1.9, 2.5), Color(col, 0.92)])
 		else:
-			item.kind = ["decal_dots", "decal_dots", "decal_star", "decal_ring"][rng.randi() % 4]
-			item.scale = rng.randf_range(0.45, 0.7)
-			item.color = Color(dark, 0.9)
+			item.kind = "pebble"
+			item.tex = ["rock_a", "rock_c"][rng.randi() % 2]
+			item.scale = rng.randf_range(0.11, 0.15)
+			item.color = Color(0.78, 0.82, 0.8)
 		out.append(item)
 	return out
 
@@ -1048,6 +1124,12 @@ func _draw_spawn(s: Side) -> void:
 	draw_colored_polygon(PackedVector2Array([back + side * w, back - side * w,
 		back - side * w + dir * 14.0, back + side * w + dir * 14.0]), Color(0.1, 0.08, 0.06, 0.55))
 	var tint := Gfx.YOU if sim.opponent(s) == me else Gfx.FOE
+	if not s.queue.is_empty() and sim.winner < 0:
+		# Troops waiting to come out: the gate glows in their team color.
+		var g := 0.5 + 0.5 * sin(anim * 5.0)
+		for i in 3:
+			var rr := 14.0 + i * 7.0 + g * 3.0
+			draw_circle(back + dir * 8.0, rr, Color(tint, (0.16 - i * 0.045) * (0.7 + 0.3 * g)))
 	draw_line(back + side * (w + 2), back - side * (w + 2), Color(tint.darkened(0.3)), 6.0)
 	for k in [-1.0, 1.0]:
 		var post: Vector2 = back + side * w * k
@@ -1155,7 +1237,9 @@ func _troop_art(ci: CanvasItem, pos: Vector2, type: String, ours: bool, angle: f
 	var art: Dictionary = TROOP_ART[type]
 	var r: float = art.disc * k
 	var t := _troop_tex(type, ours)
-	var sc: float = (art.scale if ci == self else art.icon) * (k if ci == self else 1.0)
+	# Ground troops keep the field's sprite-to-disc ratio everywhere; planes
+	# (no disc) use their own, bigger icon scale on buttons.
+	var sc: float = art.icon if (ci != self and r <= 0.0) else art.scale * k
 	var heading := Vector2.RIGHT.rotated(angle)
 	if r <= 0.0:
 		# Flying: the plane's own silhouette as its shadow, further off.
@@ -1164,10 +1248,13 @@ func _troop_art(ci: CanvasItem, pos: Vector2, type: String, ours: bool, angle: f
 		ci.draw_set_transform(Vector2.ZERO)
 	else:
 		var team := DISC_YOU if ours else DISC_FOE
-		ci.draw_circle(pos + Vector2(1, 3) * k, r + 1.0 * k, Color(0, 0, 0, 0.28 * alpha))
-		ci.draw_circle(pos, r, Color(team.darkened(0.35), 0.95 * alpha))
-		ci.draw_circle(pos, r - 2.0 * k, Color(team, 0.85 * alpha))
-		ci.draw_circle(pos + Vector2(0, -r * 0.3), r * 0.55, Color(1, 1, 1, 0.1 * alpha))
+		ci.draw_circle(pos + Vector2(1.5, 4) * k, r + 2.0 * k, Color(0, 0, 0, 0.14 * alpha))
+		ci.draw_circle(pos + Vector2(1, 2.5) * k, r + 0.5 * k, Color(0, 0, 0, 0.3 * alpha))
+		ci.draw_circle(pos, r, Color(DISC_EDGE, alpha))
+		ci.draw_circle(pos, r - 1.5 * k, Color(DISC_RIM, alpha))
+		ci.draw_circle(pos, r - 3.5 * k, Color(team.darkened(0.12), alpha))
+		ci.draw_circle(pos + Vector2(0, -1.2) * k, r - 4.5 * k, Color(team, alpha))
+		ci.draw_circle(pos + Vector2(0, -r * 0.32), r * 0.5, Color(1, 1, 1, 0.13 * alpha))
 	if type == "runner" and moving:
 		# Speed streaks trailing behind.
 		var side := heading.orthogonal()
@@ -1177,13 +1264,13 @@ func _troop_art(ci: CanvasItem, pos: Vector2, type: String, ours: bool, angle: f
 	_spr(ci, t, pos, angle, sc, Color(mod, mod.a * alpha))
 	if type == "knight":
 		# A round steel shield with a gold boss on the leading shoulder.
-		var sh := pos + (heading * 4.0 + heading.orthogonal() * 7.5) * k
-		ci.draw_circle(sh, 6.5 * k, Color(Gfx.INK, alpha))
-		ci.draw_circle(sh, 5.0 * k, Color(Color("c9d3df") * mod, alpha))
-		ci.draw_circle(sh, 2.0 * k, Color(Gfx.GOLD * mod, alpha))
+		var sh := pos + (heading * 3.0 + heading.orthogonal() * 6.0) * k
+		ci.draw_circle(sh, 5.5 * k, Color(Gfx.INK, alpha))
+		ci.draw_circle(sh, 4.2 * k, Color(Color("e3e9f1") * mod, alpha))
+		ci.draw_circle(sh, 1.8 * k, Color(Gfx.GOLD * mod, alpha))
 	elif type == "medic":
 		# Medic badge: a white cross on green, the heal color.
-		var m: Vector2 = pos + Vector2(9, -10) * k
+		var m: Vector2 = pos + Vector2(8, -9) * k
 		ci.draw_circle(m, 6.8 * k, Color(Gfx.INK, alpha))
 		ci.draw_circle(m, 5.4 * k, Color(Color("2fbf71") * mod, alpha))
 		ci.draw_rect(Rect2(m - Vector2(3.6, 1.2) * k, Vector2(7.2, 2.4) * k), Color(1, 1, 1, alpha))
@@ -1205,17 +1292,26 @@ func _draw_troop(s: Side, t: Dictionary) -> void:
 	var ahead := s.lane.position_at(t.dist + 4.0)
 	var heading: Vector2 = (ahead - t.pos).normalized()
 	if not t.has("vis"):
-		# Visual-only data (never read by the sim): a sideways offset that
-		# spreads Swarm planes into a loose formation, and a walk phase.
-		# Planes of one summon fly a V: lead in the middle, wings out.
-		var j := 0.0
+		# Visual-only data (never read by the sim). Each troop keeps a small
+		# sideways offset inside the path, alternating side to side, so a
+		# queue of identical troops reads as a marching column instead of
+		# one smeared pile; plus a touch of size and turn variety. Swarm
+		# planes of one summon fly a V instead: lead in the middle, wings out.
+		var n: int = lane_count.get(s.id, 0)
+		lane_count[s.id] = n + 1
+		var j := (1.0 if n % 2 == 0 else -1.0) * (0.55 + 0.45 * fmod(n * 0.618, 1.0))
+		var spread := 6.0 if t.type != "brute" else 4.0
 		if t.type == "swarm":
 			j = [0.0, -1.0, 1.0][swarm_count % 3]
 			swarm_count += 1
-		t.vis = {"j": j, "ph": vrng.randf() * TAU}
+			spread = 15.0
+		t.vis = {"j": j * spread, "ph": vrng.randf() * TAU, "k": vrng.randf_range(0.96, 1.04),
+			"tilt": vrng.randf_range(-0.12, 0.12)}
 		if t.dist < 30.0:
 			fx.append({"kind": "gate", "pos": s.lane.points[0], "team": team, "t": 0.0, "life": 0.4})
-	var pos: Vector2 = t.pos + heading.orthogonal() * t.vis.j * 15.0
+	# The sideways direction follows the path smoothly round corners.
+	var along := s.lane.position_at(t.dist + 10.0) - s.lane.position_at(t.dist - 10.0)
+	var pos: Vector2 = t.pos + along.normalized().orthogonal() * t.vis.j
 	# When the field is drawn smaller than 1:1 (4:3 tablets), troops get
 	# some of that back so they stay big enough to name at a glance.
 	var boost := clampf(1.0 / px_scale, 1.0, 1.2)
@@ -1230,8 +1326,8 @@ func _draw_troop(s: Side, t: Dictionary) -> void:
 	if flash > 0.04:  # A 60ms white hit flash.
 		c = Color(2.4, 2.4, 2.4)
 	var k := 1.0 if alpha >= 1.0 else 0.6 + 0.4 * alpha
-	k *= boost
-	_troop_art(self, pos, t.type, ours, heading.angle(), k, c, alpha, true)
+	k *= boost * t.vis.k
+	_troop_art(self, pos, t.type, ours, heading.angle() + t.vis.tilt, k, c, alpha, true)
 	if alpha < 1.0:
 		return
 	if t.slow_time > 0.0:
@@ -1278,9 +1374,14 @@ func _draw_effects() -> void:
 				draw_circle(e.pos, e.radius * (1.1 - k * 0.3), Color(0.6, 0.9, 1.0, k * 0.35))
 				_spr(self, tex.spark, e.pos, k * 3.0, 0.3, Color(0.8, 0.95, 1.0, k))
 			"bounty":
-				var c := Color(Gfx.GOLD, k) if e.side == me.id else Color(1, 1, 1, k * 0.4)
-				Gfx.text(self, e.pos + Vector2(0, -16 - (1.0 - k) * 22), "+%d" % e.amount, 16, c,
-					Gfx.title_font, HORIZONTAL_ALIGNMENT_CENTER, 4)
+				# Bright gold with a dark rim for our kills; the computer's
+				# are smaller and pale, but just as crisp. Full strength
+				# until the last 40%, then a quick fade.
+				var a := clampf(k / 0.4, 0.0, 1.0)
+				var ours: bool = e.side == me.id
+				var c := Color(Color("ffd84a"), a) if ours else Color(Color("ffe3e0"), a * 0.85)
+				Gfx.text(self, e.pos + Vector2(0, -16 - (1.0 - k) * 20), "+%d" % e.amount,
+					18 if ours else 15, c, Gfx.title_font, HORIZONTAL_ALIGNMENT_CENTER, 5)
 			"hit_base":
 				draw_arc(e.pos, 36 + (1.0 - k) * 30, 0, TAU, 40, Color(Gfx.BAD, k), 5, true)
 			"heal":
@@ -1330,6 +1431,7 @@ func _draw_hover() -> void:
 		draw_line(hover + Vector2(-5, -5), hover + Vector2(5, 5), Color.WHITE, 3.0, true)
 		draw_line(hover + Vector2(-5, 5), hover + Vector2(5, -5), Color.WHITE, 3.0, true)
 	if why != "" and not touch_input:
+		hover_msg_at = anim
 		# Mouse: say why right under the cursor (touch gets a toast on tap).
 		# World text is scaled with the field; keep it 14px on screen.
 		var size := ceili(14.0 / minf(px_scale, 1.0))
@@ -1410,14 +1512,19 @@ func _draw_hud() -> void:
 		var pop := 1.0 + 0.25 * maxf(0.0, 1.0 - k * 6.0)
 		var at: Vector2
 		if f.anchor == "gold":
-			# Right of the gold chip, rising 16px as it fades: bright gold
-			# with a dark brown rim so it reads on any grass.
-			c.a = clampf((1.0 - k) * 2.5, 0.0, 1.0)
-			at = Vector2(gold_chip.end.x + 8.0, Gfx.baseline(gold_chip.get_center().y, 22, Gfx.title_font) + 8.0 - 16.0 * k)
+			# Right of the gold chip: bright gold on a small dark pill with a
+			# gold edge, rising 14px; full strength until the last 40%.
+			c = Color(Color("ffd84a"), clampf((1.0 - k) / 0.4, 0.0, 1.0))
+			var tw := Gfx.width(f.text, f.size, Gfx.title_font)
+			at = Vector2(gold_chip.end.x + 8.0, gold_chip.get_center().y + 4.0 - 14.0 * k)
 			hud.draw_set_transform(at, 0.0, Vector2.ONE * pop)
-			hud.draw_string_outline(Gfx.title_font, Vector2.ZERO, f.text, HORIZONTAL_ALIGNMENT_LEFT, -1, f.size, 6,
-				Color(Color("3a2a00"), c.a))
-			hud.draw_string(Gfx.title_font, Vector2.ZERO, f.text, HORIZONTAL_ALIGNMENT_LEFT, -1, f.size, c)
+			var pill := Rect2(0, -16, tw + 18.0, 32)
+			Gfx.rounded(hud, pill.grow(1.5), Color(Gfx.GOLD_DARK, c.a), 16)
+			Gfx.rounded(hud, pill, Color(Color("10151f"), 0.92 * c.a), 15)
+			hud.draw_string_outline(Gfx.title_font, Vector2(9, Gfx.baseline(0, f.size, Gfx.title_font)),
+				f.text, HORIZONTAL_ALIGNMENT_LEFT, -1, f.size, 4, Color(Color("10151f"), c.a))
+			hud.draw_string(Gfx.title_font, Vector2(9, Gfx.baseline(0, f.size, Gfx.title_font)),
+				f.text, HORIZONTAL_ALIGNMENT_LEFT, -1, f.size, c)
 		else:
 			at = Vector2(income_chip.get_center().x, income_chip.end.y + 24.0 - 8.0 * k)
 			hud.draw_set_transform(at, 0.0, Vector2.ONE * pop)
@@ -1533,8 +1640,9 @@ func _draw_tray_band() -> void:
 	for i in 4:
 		hud.draw_rect(Rect2(band.position.x, band.position.y - 8.0 + i * 2.0, band.size.x, 2.0),
 			Color(0, 0, 0, 0.04 + i * 0.04))
-	hud.draw_rect(band, Color("26303d"))
-	hud.draw_rect(Rect2(band.position, Vector2(band.size.x, 2.0)), Color("3c4859"))
+	# One continuous dark strip; the groups are slightly raised wells in it.
+	hud.draw_rect(band, Color("151b27"))
+	hud.draw_rect(Rect2(band.position, Vector2(band.size.x, 2.0)), Color("2e3a4c"))
 
 
 func _draw_tray() -> void:
@@ -1544,10 +1652,10 @@ func _draw_tray() -> void:
 		if labels[i] != "":
 			var tw := Gfx.width(labels[i], 15) + 20.0
 			var tab := Rect2(g.position.x + 10, g.position.y - 21, tw, 28)
-			Gfx.panel(hud, tab, Gfx.SLATE, 7, Color(0, 0, 0, 0), 0)
+			Gfx.panel(hud, tab, Color("212b39"), 7, Color(0, 0, 0, 0), 0)
 			Gfx.text(hud, Vector2(tab.position.x + 10, g.position.y - 4), labels[i], 15,
 				Gfx.MUTED, null, HORIZONTAL_ALIGNMENT_LEFT, 0)
-		Gfx.panel(hud, g, Gfx.SLATE, 10)
+		Gfx.panel(hud, g, Color("212b39"), 10)
 
 
 ## While a hint is up, the button it talks about gets a pulsing gold ring.
@@ -1709,9 +1817,7 @@ func _paint_tower_button(b: Button, st: Dictionary, type: String) -> void:
 	var on: bool = st.on
 	var r := _paint_box(b, "button_grey", st, 4.0 if on else 0.0,
 		Gfx.GOLD if on else Color(0, 0, 0, 0), not afford)
-	_card_strip(b, r, Color("5d6b80"), afford)
 	var bar := r
-	r = _card_content(r, TOWER_W)
 	var icon_c := Vector2(r.position.x + 24, r.get_center().y + 2)
 	_tower_art(b, icon_c, type, 0.9, true, 0.0, 0.0, 1.0, false, 1.0 if afford else 0.6)
 	var tx := r.position.x + 48
@@ -1727,17 +1833,18 @@ func _paint_tower_button(b: Button, st: Dictionary, type: String) -> void:
 func _paint_troop_button(b: Button, st: Dictionary, type: String) -> void:
 	var spec: Dictionary = Balance.TROOPS[type]
 	var afford: bool = me.gold >= spec.cost
-	var r := _paint_box(b, "button_grey", st, 0.0, Color(0, 0, 0, 0), not afford)
-	_card_strip(b, r, Gfx.YOU, afford)
+	# Send cards are Kenney's saturated blue with white text, so the group
+	# reads apart from the light grey Build cards at a glance.
+	var r := _paint_box(b, "button_blue", st, 0.0, Color(0, 0, 0, 0), not afford)
 	var bar := r
-	r = _card_content(r, TROOP_W)
-	var icon_c := Vector2(r.position.x + 23, r.get_center().y + 2)
-	var dim := 1.0 if afford else 0.6
-	_troop_art(b, icon_c, type, true, -PI / 2.0, 0.85, Color(dim, dim, dim), 1.0 if afford else 0.75)
+	var icon_c := Vector2(r.position.x + 23, r.get_center().y + 1)
+	b.draw_circle(icon_c, 19.0, Color(Gfx.INK, 0.3))
+	var dim := 1.0 if afford else 0.7
+	_troop_art(b, icon_c, type, true, -PI / 2.0, 0.85, Color(dim, dim, dim), 1.0 if afford else 0.8)
 	var tx := r.position.x + 46
 	var size := Gfx.fit_size(spec.name, r.end.x - 6 - tx, 15, 14)
-	Gfx.text(b, Vector2(tx, r.position.y + 24), spec.name, size, Gfx.INK, null,
-		HORIZONTAL_ALIGNMENT_LEFT, 0)
+	Gfx.text(b, Vector2(tx, r.position.y + 23), spec.name, size,
+		Color.WHITE if afford else Color("e6ebf2"), null, HORIZONTAL_ALIGNMENT_LEFT, 4)
 	_cost(b, Vector2(tx, r.position.y + 42), spec.cost, afford)
 	# Income chip: how much this troop adds to every future drop.
 	var chip_txt := "+%d" % spec.income
@@ -1748,21 +1855,7 @@ func _paint_troop_button(b: Button, st: Dictionary, type: String) -> void:
 		chip_txt, 14, Color.WHITE if afford else Color(0.85, 0.88, 0.9), Gfx.title_font,
 		HORIZONTAL_ALIGNMENT_CENTER, 3)
 	if not afford:
-		_progress(b, bar, float(me.gold) / spec.cost, Gfx.YOU.lightened(0.2))
-
-
-## Build and Send cards share one light card; a colored strip along the top
-## says which group a card belongs to (slate: build, blue: send).
-func _card_strip(b: Button, r: Rect2, color: Color, afford: bool) -> void:
-	var c := color if afford else color.lerp(Color("a0a8b4"), 0.5)
-	Gfx.rounded(b, Rect2(r.position.x + 3, r.position.y + 3, r.size.x - 6, 5), c, 3)
-
-
-## On cards wider than their natural width (the stretched tablet tray),
-## the icon, name and price sit together in the middle.
-func _card_content(r: Rect2, natural: float) -> Rect2:
-	var extra := maxf(0.0, r.size.x - natural - 16.0)
-	return Rect2(r.position.x + floorf(extra / 2.0), r.position.y, r.size.x - extra, r.size.y)
+		_progress(b, bar, float(me.gold) / spec.cost, Color("bfe6ff"))
 
 
 ## Coin and price. An unaffordable price sits in a neutral dark pill in
@@ -1819,11 +1912,14 @@ func _make_theme() -> Theme:
 	th.default_font = Gfx.body_font
 	th.default_font_size = 17
 	th.set_color("font_color", "Label", Gfx.TEXT)
+	# A visible track: lighter than the panel, with a fine edge.
 	var track := StyleBoxFlat.new()
-	track.bg_color = Gfx.SLATE_HI.darkened(0.2)
+	track.bg_color = Color("39445a")
+	track.border_color = Color("4a5670")
+	track.set_border_width_all(1)
 	track.set_corner_radius_all(6)
-	track.content_margin_top = 6
-	track.content_margin_bottom = 6
+	track.content_margin_top = 4
+	track.content_margin_bottom = 4
 	th.set_stylebox("slider", "HSlider", track)
 	var fill := StyleBoxFlat.new()
 	fill.bg_color = Gfx.GOLD
@@ -2070,10 +2166,12 @@ func _build_overlay(root: Control) -> void:
 
 	# Settings.
 	var set_page: Control = pages.settings
-	music_slider = _slider(set_page, Rect2(170, 96, 262, 40), music_volume)
+	music_slider = _slider(set_page, Rect2(150, 96, 228, 40), music_volume)
 	music_slider.value_changed.connect(_on_music_volume)
-	sfx_slider = _slider(set_page, Rect2(170, 152, 262, 40), sfx_volume)
+	sfx_slider = _slider(set_page, Rect2(150, 152, 228, 40), sfx_volume)
 	sfx_slider.value_changed.connect(_on_sfx_volume)
+	for sl in [music_slider, sfx_slider]:
+		sl.value_changed.connect(func(_v): ov_panel.queue_redraw())
 	btn_mute = _button(set_page, Rect2(48, 216, 186, 56),
 		func(bb, st): _paint_action(bb, st, "button_grey", "Unmute" if muted else "Mute all", 17, false))
 	btn_mute.pressed.connect(_on_mute)
@@ -2261,6 +2359,9 @@ func _draw_ov_panel() -> void:
 				HORIZONTAL_ALIGNMENT_LEFT, 0)
 			Gfx.text(p, Vector2(48, Gfx.baseline(172, 19)), "Sounds", 19, Gfx.TEXT, null,
 				HORIZONTAL_ALIGNMENT_LEFT, 0)
+			for row in [[116, music_slider], [172, sfx_slider]]:
+				Gfx.text(p, Vector2(432, Gfx.baseline(row[0], 16)), "%d%%" % roundi(row[1].value * 100.0),
+					16, Gfx.MUTED, null, HORIZONTAL_ALIGNMENT_RIGHT, 0)
 		"pause":
 			Gfx.text(p, Vector2(w / 2.0, 82), "Paused", 54, Gfx.TEXT, Gfx.title_font,
 				HORIZONTAL_ALIGNMENT_CENTER, 8)
@@ -2303,8 +2404,9 @@ func _draw_over(p: Control) -> void:
 	var who := ai.style.capitalize() if ai != null else ""
 	Gfx.text(p, Vector2(w / 2.0, 72), "%s against the %s AI on %s" % [over_stats.get("time", ""),
 		who, Maps.LIST[map_index].name], 17, Gfx.MUTED, null, HORIZONTAL_ALIGNMENT_CENTER, 0)
-	# Stats table. Rows count up one after another. Rows stay neutral; in
-	# each row the higher number sits in a pill of its side's color.
+	# Stats table. Rows count up one after another. Rows stay neutral; only
+	# where more is plainly better (kills, gold earned) does the higher
+	# number sit in a pill of its side's color.
 	var col_you := 372.0
 	var col_ai := 486.0
 	var y := 94.0
@@ -2327,7 +2429,7 @@ func _draw_over(p: Control) -> void:
 		if i % 2 == 0:
 			Gfx.rounded(p, rr, Gfx.SLATE_HI, 8)
 		var cy := rr.get_center().y
-		if (won or lost) and k >= 1.0:
+		if (won or lost) and k >= 1.0 and row[0] in ["Kills", "Gold earned"]:
 			var tc := Gfx.YOU if won else Gfx.FOE
 			var cx := col_you if won else col_ai
 			Gfx.rounded(p, Rect2(cx - 40, cy - 14, 80, 28), Color(tc.darkened(0.15), 0.85), 14)
@@ -2367,16 +2469,41 @@ func _refresh_tower_panel() -> void:
 	var t: Dictionary = selected_tower
 	tower_panel.visible = true
 	# Sit above the tower with the pointer on it; flip below near the top,
-	# and stay clear of the top chips and the bottom tray.
+	# and stay clear of the top chips and the bottom tray. Never cover our
+	# own base: try above, then below, then slide sideways away from it.
 	var size := tower_panel.size
 	var at := _to_ui(t.pos)
 	var reach := 30.0 / ui_k
-	var p: Vector2 = at + Vector2(-size.x / 2.0, -size.y - reach)
-	var below := p.y < 54
-	if below:
-		p.y = at.y + reach
-	p.x = clampf(p.x, 8, ui_size.x - size.x - 8)
-	p.y = clampf(p.y, 54, _tray_top() - 8 - size.y)
+	var base := _to_ui(me.base_pos())
+	var base_r := 60.0 / ui_k
+	var best := Vector2.ZERO
+	var best_below := false
+	var best_cost := INF
+	for below_try in [false, true]:
+		for slide in [0.0, 1.0]:
+			var q: Vector2 = at + Vector2(-size.x / 2.0, -size.y - reach)
+			if below_try:
+				q.y = at.y + reach
+			if slide > 0.0:
+				# Pointer near one end, the panel reaching away from the base.
+				q.x = at.x - 28.0 if base.x < at.x else at.x - size.x + 28.0
+			q.x = clampf(q.x, 8, ui_size.x - size.x - 8)
+			var off: float = 0.0 if q.y >= 54 and q.y <= _tray_top() - 8 - size.y else 1.0
+			q.y = clampf(q.y, 54, _tray_top() - 8 - size.y)
+			var rect := Rect2(q, size)
+			var cover := 0.0
+			var cp := Vector2(clampf(base.x, rect.position.x, rect.end.x), clampf(base.y, rect.position.y, rect.end.y))
+			if cp.distance_to(base) < base_r:
+				cover = 1.0
+			if rect.grow(4.0).has_point(at):
+				off += 1.0
+			var cost: float = cover * 10.0 + off * 5.0 + (1.0 if below_try else 0.0) + slide * 0.5
+			if cost < best_cost:
+				best_cost = cost
+				best = q
+				best_below = below_try
+	var p := best
+	var below := best_below
 	tower_panel.position = p
 	var tip_x := clampf(at.x - p.x, 24, size.x - 24)
 	tower_panel_tip = Vector2(tip_x, -12.0) if below else Vector2(tip_x, size.y + 12.0)

@@ -6,7 +6,7 @@ and CC-BY ones must be credited here and on an in-game credits screen.
 
 | Asset | Where it's used | Author | License | Source |
 |---|---|---|---|---|
-| Tower Defense (top-down) pack | `assets/sprites/` (turrets, tower bases, troops, effects, trees, rocks, ground decals; 128px "Retina" versions) | Kenney (kenney.nl) | CC0 1.0 | https://kenney.nl/assets/tower-defense-top-down |
+| Tower Defense (top-down) pack | `assets/sprites/` (turrets, tower bases, troops, effects, trees, rocks; 128px "Retina" versions) | Kenney (kenney.nl) | CC0 1.0 | https://kenney.nl/assets/tower-defense-top-down |
 | UI Pack | `assets/ui/` (buttons) | Kenney (kenney.nl) | CC0 1.0 | https://kenney.nl/assets/ui-pack |
 | Lilita One | `assets/fonts/LilitaOne-Regular.ttf` (titles, big numbers); license in `assets/fonts/OFL-LilitaOne.txt` | Juan Montoreano | SIL OFL 1.1 | https://fonts.google.com/specimen/Lilita+One |
 | Nunito | `assets/fonts/Nunito-Variable.ttf` (all other text); license in `assets/fonts/OFL-Nunito.txt` | The Nunito Project Authors (Vernon Adams, Jacques Le Bailly) | SIL OFL 1.1 | https://fonts.google.com/specimen/Nunito |
@@ -30,14 +30,12 @@ unchanged, except the towers and troops below.
 - Troops (`tools/bake_troops.py`): ground troops are drawn in their type's
   own colors and the game puts a team-colored disc under them. Runner is
   tile 247 (kept tan), Knight tile 245 turned to steel, Medic tile 246 turned
-  white, and Brute tiles 268 + 291 (hull and turret) in gunmetal:
-  `troop_<type>.png`. Swarm is tile 271 (plane) in the team color:
-  `troop_swarm_you.png` / `troop_swarm_foe.png`. Every troop gets a dark outline.
-- Ground decals: `decal_ring.png`, `decal_dots.png` and `decal_star.png` are
-  tiles 019, 020 and 021, unchanged. The game tints them and scatters them on
-  the grass.
+  white, and Brute tiles 268 + 291 (hull and turret) in light steel:
+  `troop_<type>.png`. Swarm is tile 271 (plane) in the team color with a
+  light rim: `troop_swarm_you.png` / `troop_swarm_foe.png`. Every troop gets
+  a dark outline.
 
-The grass, river and dirt path are drawn in code
+The grass (with its tufts, clover and flowers), river and dirt path are drawn in code
 (`assets/shaders/ground.gdshader` and `scripts/main.gd`). The HUD icons
 (coin, heart, gear) are vector shapes in `scripts/gfx.gd`.
 

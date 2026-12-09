@@ -7,9 +7,11 @@ color instead (gradient-mapped over Kenney's shading):
   Runner  tile 247, the tan scout soldier, kept tan
   Knight  tile 245, the green soldier, turned to steel armor
   Medic   tile 246, the grey soldier, turned white (the game adds a badge)
-  Brute   tiles 268 + 291, tank hull and turret, turned to dark gunmetal
+  Brute   tiles 268 + 291, tank hull and turret, turned to light steel
 Swarm planes fly, so they have no disc: tile 271 (grey plane) is painted in
-the team color, one file per team.
+the team color, one file per team, with a light rim inside its dark outline.
+The units are drawn well inside their disc, so the draw scales here are
+small and the outline is sized for them.
 A dark outline about 2 screen pixels wide (at the size the game draws the
 sprite) is added so every silhouette reads on grass, dirt and the disc.
 Output: troop_<type>.png, troop_swarm_you.png, troop_swarm_foe.png.
@@ -34,11 +36,11 @@ ALL = lambda r, g, b: True
 # type: (tiles, draw scale, [(pixels, (dark, mid, light))...])
 # The first matching rule recolors a pixel; others are kept as they are.
 TROOPS = {
-    "runner": ([247], 0.44, [(COLORED, ("#6b4720", "#d49a52", "#f6d9a6"))]),
-    "knight": ([245], 0.5, [(ALL, ("#3a4556", "#9aa8bb", "#eef3f8"))]),
-    "medic": ([246], 0.48, [(COLORED, ("#8c99aa", "#dfe6ee", "#ffffff")),
+    "runner": ([247], 0.36, [(COLORED, ("#7a4a14", "#f2a64a", "#ffe6b8"))]),
+    "knight": ([245], 0.4, [(ALL, ("#4a5668", "#c3cedb", "#ffffff"))]),
+    "medic": ([246], 0.38, [(COLORED, ("#8c99aa", "#dfe6ee", "#ffffff")),
                            (GREY, ("#a9b5c4", "#eef2f6", "#ffffff"))]),
-    "brute": ([268, 291], 0.33, [(ALL, ("#1d232c", "#4a5464", "#8f9aab"))]),
+    "brute": ([268, 291], 0.25, [(ALL, ("#3a4350", "#a7b2c1", "#eef2f6"))]),
 }
 
 
@@ -84,12 +86,12 @@ def recolor(im, rules):
     return im
 
 
-def outline(im, width):
+def outline(im, width, color=INK, alpha=235):
     mask = im.getchannel("A").point(lambda a: 255 if a >= 100 else 0)
     grown = mask.filter(ImageFilter.MaxFilter(width * 2 + 1))
     ring = ImageChops.subtract(grown, mask)
-    out = Image.new("RGBA", im.size, (*INK, 0))
-    out.putalpha(ring.point(lambda a: 235 if a else 0))
+    out = Image.new("RGBA", im.size, (*color, 0))
+    out.putalpha(ring.point(lambda a: alpha if a else 0))
     out.alpha_composite(im)
     return out
 
@@ -102,7 +104,7 @@ def canvas(parts):
             # Brute: the turret sits on the middle of the hull, a bit
             # darker so it stands out from it.
             r, g, b, a = part.split()
-            part = Image.merge("RGBA", [c.point(lambda v: int(v * 0.8)) for c in (r, g, b)] + [a])
+            part = Image.merge("RGBA", [c.point(lambda v: int(v * 0.72)) for c in (r, g, b)] + [a])
             im.alpha_composite(part, (off - 6, off))
         else:
             im.alpha_composite(part, (off, off))
@@ -119,7 +121,10 @@ def main():
         # Plane: grey body in the team color, its red stripes in white.
         rules = [(GREY, cols), (COLORED, ("#c9d2dd", "#ffffff", "#ffffff"))]
         im = canvas([recolor(tile(271), rules)])
-        outline(im, round(2.2 / 0.22)).save("%s/troop_swarm_%s.png" % (dst, team))
+        # Planes have no disc, so they get the disc's light rim instead
+        # (then the dark hairline): it lifts them off grass and dirt alike.
+        im = outline(im, round(1.6 / 0.24), (244, 246, 250), 255)
+        outline(im, round(1.2 / 0.24)).save("%s/troop_swarm_%s.png" % (dst, team))
 
 
 if __name__ == "__main__":
