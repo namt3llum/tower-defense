@@ -8,13 +8,14 @@ color instead (gradient-mapped over Kenney's shading):
   Knight  tile 245, the green soldier, turned to steel armor
   Medic   tile 246, the grey soldier, turned white (the game adds a badge)
   Brute   tiles 268 + 291, tank hull and turret, turned to light steel
-Swarm planes fly, so they have no disc: tile 271 (grey plane) is painted in
-the team color, one file per team, with a light rim inside its dark outline.
+Swarm   tile 271, the grey plane, turned light steel like the others; the
+        game puts it on a smaller team disc (it is drawn very small, so it
+        gets a thinner outline and no stripes).
 The units are drawn well inside their disc, so the draw scales here are
 small and the outline is sized for them.
 A dark outline about 2 screen pixels wide (at the size the game draws the
 sprite) is added so every silhouette reads on grass, dirt and the disc.
-Output: troop_<type>.png, troop_swarm_you.png, troop_swarm_foe.png.
+Output: troop_<type>.png.
 Usage: python3 tools/bake_troops.py ~/kenney/td/PNG/Retina assets/sprites
 """
 import sys
@@ -22,11 +23,6 @@ from PIL import Image, ImageChops, ImageFilter
 
 INK = (27, 36, 48)
 SIZE = 160  # Canvas, room for the outline around 128px tiles.
-
-TEAMS = {
-    "you": ("#123a73", "#3d8bff", "#b5d6ff"),
-    "foe": ("#6e1219", "#e5484d", "#ffb8b0"),
-}
 
 # Which source pixels take the new color.
 COLORED = lambda r, g, b: max(r, g, b) - min(r, g, b) > 25
@@ -41,7 +37,10 @@ TROOPS = {
     "medic": ([246], 0.38, [(COLORED, ("#8c99aa", "#dfe6ee", "#ffffff")),
                            (GREY, ("#a9b5c4", "#eef2f6", "#ffffff"))]),
     "brute": ([268, 291], 0.25, [(ALL, ("#3a4350", "#a7b2c1", "#eef2f6"))]),
+    "swarm": ([271], 0.1, [(ALL, ("#c3cedb", "#f4f6fa", "#ffffff"))]),
 }
+# Outline width in screen pixels at the draw scale.
+OUTLINE = {"swarm": 1.0}
 
 
 def hexc(h):
@@ -116,15 +115,8 @@ def main():
     tile = lambda n: Image.open("%s/towerDefense_tile%03d.png" % (src, n)).convert("RGBA")
     for kind, (tiles, scale, rules) in TROOPS.items():
         im = canvas([recolor(tile(n), rules) for n in tiles])
-        outline(im, max(2, round(2.0 / scale))).save("%s/troop_%s.png" % (dst, kind))
-    for team, cols in TEAMS.items():
-        # Plane: grey body in the team color, its red stripes in white.
-        rules = [(GREY, cols), (COLORED, ("#c9d2dd", "#ffffff", "#ffffff"))]
-        im = canvas([recolor(tile(271), rules)])
-        # Planes have no disc, so they get the disc's light rim instead
-        # (then the dark hairline): it lifts them off grass and dirt alike.
-        im = outline(im, round(1.6 / 0.24), (244, 246, 250), 255)
-        outline(im, round(1.2 / 0.24)).save("%s/troop_swarm_%s.png" % (dst, team))
+        width = max(2, round(OUTLINE.get(kind, 2.0) / scale))
+        outline(im, width).save("%s/troop_%s.png" % (dst, kind))
 
 
 if __name__ == "__main__":

@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://tyvtea6h0bwr"
-path="res://.godot/imported/troop_swarm_you.png-c55c153415be123bd28ea8694212a1d6.ctex"
+uid="uid://dwiwmgu1gbuo3"
+path="res://.godot/imported/troop_swarm.png-9a39d5e35f71b7eb892c69767eb67321.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sprites/troop_swarm_you.png"
-dest_files=["res://.godot/imported/troop_swarm_you.png-c55c153415be123bd28ea8694212a1d6.ctex"]
+source_file="res://assets/sprites/troop_swarm.png"
+dest_files=["res://.godot/imported/troop_swarm.png-9a39d5e35f71b7eb892c69767eb67321.ctex"]
 
 [params]
 
