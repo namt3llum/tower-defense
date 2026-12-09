@@ -8,11 +8,12 @@ color instead (gradient-mapped over Kenney's shading):
   Knight  tile 245, the green soldier, turned to steel armor
   Medic   tile 246, the grey soldier, turned white (the game adds a badge)
   Brute   tiles 268 + 291, tank hull and turret, turned to light steel
-Swarm   tile 270, Kenney's slim fighter plane, baked once per team in the
-        team's own color (troop_swarm_you / troop_swarm_foe) with the
-        token edge every troop has: a light rim and a dark hairline round
-        the silhouette. It is drawn bigger than its small team disc, so the
-        plane shape, not the disc, is what you see.
+Swarm   tile 270, Kenney's slim fighter plane with its wings and tail
+        swept back (so at 1x it reads as a jet, never as a "+"), baked once
+        per team in the team's own color (troop_swarm_you / troop_swarm_foe)
+        with a lighter team-tint nose and a dark team outline. It flies
+        without a disc. A white copy (troop_swarm) sits on the team disc on
+        the Send card, like every other card token.
 The units are drawn well inside their disc, so the draw scales here are
 small and the outline is sized for them.
 A dark outline about 2 screen pixels wide (at the size the game draws the
@@ -42,12 +43,12 @@ TROOPS = {
 }
 # Outline width in screen pixels at the draw scale.
 OUTLINE = {}
-# Swarm planes: (tile, draw scale, per-team ramps for the colored paint).
-SWARM = (270, 0.22, {
-    "you": ("#1d56b8", "#3d8bff", "#a9cdff"),
-    "foe": ("#9c1f28", "#f0464e", "#ffb0b4"),
+# Swarm planes: (tile, draw scale, per-team (ramp, outline, nose tint)).
+SWARM = (270, 0.18, {
+    "you": (("#1d56b8", "#3d8bff", "#a9cdff"), "#1B3A66", "#CFE3FF"),
+    "foe": (("#9c1f28", "#f0464e", "#ffb0b4"), "#5A1A20", "#FFD3D6"),
 })
-RIM = (244, 246, 250)
+SWEEP = 0.75  # Wingtips pushed back this many px per px out from the fuselage.
 
 
 def hexc(h):
@@ -117,19 +118,33 @@ def canvas(parts):
     return im
 
 
-def token_outline(im, scale):
-    """Light rim, then a dark hairline, each ~1.2 screen px at `scale`."""
-    w = max(2, round(1.2 / scale))
-    mask = im.getchannel("A").point(lambda a: 255 if a >= 100 else 0)
-    rim = mask.filter(ImageFilter.MaxFilter(w * 2 + 1))
-    edge = rim.filter(ImageFilter.MaxFilter(w * 2 + 1))
-    out = Image.new("RGBA", im.size, (*INK, 0))
-    out.putalpha(edge.point(lambda a: 240 if a else 0))
-    light = Image.new("RGBA", im.size, (*RIM, 0))
-    light.putalpha(rim)
-    out.alpha_composite(light)
-    out.alpha_composite(im)
+def sweep(im, s):
+    """Sweep wings and tail back: rows further from the fuselage (the
+    horizontal center line; the plane faces right) sample further forward."""
+    out = Image.new("RGBA", im.size, (0, 0, 0, 0))
+    sp, op = im.load(), out.load()
+    cy = im.height / 2
+    for y in range(im.height):
+        shift = s * max(0.0, abs(y + 0.5 - cy) - 6)
+        for x in range(im.width):
+            ix = int(round(x + shift))
+            if 0 <= ix < im.width:
+                op[x, y] = sp[ix, y]
     return out
+
+
+def light_nose(im, col, frac=0.22):
+    """Tint the front `frac` of the fuselage toward `col`."""
+    x0, _, x1, _ = im.getchannel("A").getbbox()
+    start = int(x1 - (x1 - x0) * frac)
+    px, c = im.load(), hexc(col)
+    for y in range(im.height):
+        if abs(y - im.height / 2) < 14:
+            for x in range(start, im.width):
+                r, g, b, a = px[x, y]
+                if a > 100:
+                    px[x, y] = (*lerp((r, g, b), c, 0.85), a)
+    return im
 
 
 def main():
@@ -139,11 +154,17 @@ def main():
         im = canvas([recolor(tile(n), rules) for n in tiles])
         width = max(2, round(OUTLINE.get(kind, 2.0) / scale))
         outline(im, width).save("%s/troop_%s.png" % (dst, kind))
-    n, scale, ramps = SWARM
-    for team, ramp_cols in ramps.items():
+    n, scale, teams = SWARM
+    for team, (ramp_cols, edge, nose) in teams.items():
         im = canvas([recolor(tile(n), [(COLORED, ramp_cols),
                                        (GREY, ("#5a6372", "#c3cedb", "#ffffff"))])])
-        token_outline(im, scale).save("%s/troop_swarm_%s.png" % (dst, team))
+        im = light_nose(sweep(im, SWEEP), nose)
+        # A 1.5 screen px outline in the team's dark shade.
+        outline(im, max(2, round(1.5 / scale)), hexc(edge), 255).save(
+            "%s/troop_swarm_%s.png" % (dst, team))
+    # Card token: a light plane on the team disc, like the other cards.
+    im = sweep(canvas([recolor(tile(n), [(ALL, ("#8c99aa", "#eef2f6", "#ffffff"))])]), SWEEP)
+    outline(im, max(2, round(2.0 / 0.2))).save("%s/troop_swarm.png" % dst)
 
 
 if __name__ == "__main__":

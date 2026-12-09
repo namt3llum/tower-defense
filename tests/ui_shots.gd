@@ -1,6 +1,7 @@
 extends SceneTree
 ## Saves a full set of UI screenshots for visual review: menu, first-game
-## hint, build preview, mid game, upgrade panel, late game, pause, win, loss.
+## hint, build preview, mid game, upgrade panel, late game, pause, then a
+## win and a loss (always both: see _play_out).
 ## Run: xvfb-run -a godot --path . --audio-driver Dummy --resolution 1280x720 \
 ##        -s res://tests/ui_shots.gd
 ## Env: OUT (folder, default /tmp/shots), MAP (index, default 0), TAG (file prefix).
@@ -69,28 +70,42 @@ func _process(delta: float) -> bool:
 			main._on_pause()
 		37:
 			_run(400.0)
+			if main.sim.winner != 0:
+				# The natural game didn't end in our win: replay until it does.
+				_play_out(true)
 			main.over_time = 3.0  # Skip the count-up so the shot shows final numbers.
 		42:
-			_shot("07_gameover_" + ("win" if main.sim.winner == 0 else "loss"))
-			# Force the other outcome for a second game-over shot.
-			# Second game where we only build towers early, so the computer wins.
-			main._new_game("Hard")
-			main.floaters.clear()
-			var t := 0.0
-			while main.sim.winner < 0 and t < 900.0:
-				if t < 30.0:
-					if bot_for != main.sim:
-						bot = AIPlayer.new(main.sim, main.me, 3)
-						bot_for = main.sim
-					bot.update(0.05)
-				main.ai.update(0.05)
-				main.sim.step(0.05)
-				t += 0.05
+			_shot("07_gameover_win")
+			# Then the other outcome, for the second game-over shot.
+			_play_out(false)
 			main.over_time = 3.0
 		47:
 			_shot("08_gameover_loss")
 			return true
 	return false
+
+
+## A fresh game played out to the wanted result, the same every run. For a
+## win our bot plays and the computer sits out the first minute; for a loss
+## our bot stops after 90 seconds and the computer (Hard) plays on. If the game is
+## still running after 15 minutes the losing base falls, so the shot is
+## always made.
+func _play_out(win: bool) -> void:
+	main._new_game("Normal" if win else "Hard")
+	main.floaters.clear()
+	bot = AIPlayer.new(main.sim, main.me, 3)
+	bot_for = main.sim
+	var t := 0.0
+	while main.sim.winner < 0 and t < 900.0:
+		if win or t < 90.0:
+			bot.update(0.05)
+		if not win or t > 60.0:
+			main.ai.update(0.05)
+		main.sim.step(0.05)
+		t += 0.05
+	if main.sim.winner < 0:
+		(main.foe if win else main.me).lives = 0
+		main.sim.step(0.05)
 
 
 func _shot(name: String) -> void:

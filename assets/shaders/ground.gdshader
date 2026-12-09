@@ -1,12 +1,12 @@
 shader_type canvas_item;
-// Battlefield ground: soft noise grass on both halves (enemy side warmer and
-// darker), a small river between the halves, and a light vignette beyond
+// Battlefield ground: soft noise grass on both halves (enemy side warmer,
+// yellower), a small river between the halves, and a light vignette beyond
 // the 1280x720 world so wide and tall screens have no dead bands. Kept cheap for WebGL2 / GLES3.
 
 uniform vec2 origin = vec2(0.0);          // World position of this rect's top-left.
 uniform vec2 world = vec2(1280.0, 720.0);
 uniform float split = 344.0;              // River center line (world y).
-uniform vec3 foe_grass : source_color = vec3(0.40, 0.46, 0.23);
+uniform vec3 foe_grass : source_color = vec3(0.45, 0.55, 0.25);
 uniform vec3 me_grass : source_color = vec3(0.32, 0.54, 0.29);
 uniform vec3 water : source_color = vec3(0.24, 0.50, 0.66);
 uniform vec3 bank : source_color = vec3(0.42, 0.36, 0.25);
@@ -38,13 +38,18 @@ float noise(vec2 p) {
 void fragment() {
 	vec2 p = wpos;
 	float n = noise(p / 140.0) * 0.5 + noise(p / 46.0) * 0.32 + noise(p / 13.0) * 0.18;
-	vec3 base = p.y < split ? foe_grass : me_grass;
-	vec3 col = base * (0.84 + 0.30 * n);
+	bool top = p.y < split;
+	vec3 base = top ? foe_grass : me_grass;
+	// The warm top lawn varies less on the dark side, so its shade never
+	// turns into brown, dead-looking turf.
+	vec3 col = base * (top ? 0.90 + 0.20 * n : 0.84 + 0.30 * n);
 	// Broad light and shade patches (120-200px), about +-6% with the light
 	// ones a touch warmer, so open lawns have depth without any detail
-	// competing with the towers.
+	// competing with the towers. On top the shade is a plain -4% (same hue)
+	// and the light patches go a touch yellower, never browner.
 	float lp = smoothstep(0.36, 0.64, noise(p / 170.0 + vec2(5.3, 1.7)));
-	col *= mix(vec3(0.93, 0.93, 0.95), vec3(1.06, 1.08, 0.99), lp);
+	col *= top ? mix(vec3(0.96), vec3(1.06, 1.07, 1.0), lp)
+		: mix(vec3(0.93, 0.93, 0.95), vec3(1.06, 1.08, 0.99), lp);
 	// Grass blade speckles: a few lighter and darker 3px cells.
 	float s = hash(floor(p / 3.0));
 	col *= s > 0.965 ? 1.09 : (s < 0.03 ? 0.92 : 1.0);
