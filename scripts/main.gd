@@ -291,7 +291,7 @@ func _sounds_from_events(delta: float) -> void:
 					hurt_time = 0.6
 			"drop":
 				if ours:
-					_float_text("+%d gold" % e.amount, Vector2(150, 62), Color("ffd34d"), 18)
+					_float_text("+%d gold" % e.amount, Vector2(150, 62) - base_offset, Color("ffd34d"), 18)
 			"kill":
 				if ours:
 					_play("coin", -10.0, 0.08)
@@ -369,7 +369,7 @@ func _on_troop_button(type: String) -> void:
 	if sim.summon(me, type):
 		_play("summon", -6.0)
 		_float_text("+%d per drop" % Balance.TROOPS[type].income,
-			Vector2(260, 62), Color("8fe388"), 16, 0.9)
+			Vector2(260, 62) - base_offset, Color("8fe388"), 16, 0.9)
 	else:
 		toast = "Not enough gold."
 		toast_time = 1.5
