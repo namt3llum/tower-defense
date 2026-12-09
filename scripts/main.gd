@@ -44,6 +44,7 @@ var base_offset := Vector2.ZERO
 var hurt_time := 0.0        ## Lives label glows red after a hit.
 ## Text that floats up and fades: {text, pos, ttl, max, color, size}.
 var floaters: Array = []
+var pending_spot = null     ## Touch: where the first tap previewed a tower.
 
 const SETTINGS_PATH := "user://settings.cfg"
 var music_volume := 0.6     ## 0..1
@@ -344,13 +345,18 @@ func _unhandled_input(event: InputEvent) -> void:
 	# Mouse clicks also arrive as touches (emulate_touch_from_mouse), so this
 	# one branch covers phones, browsers and desktop.
 	if event is InputEventScreenTouch and event.pressed:
-		_tap(to_local(event.position))
+		# Touches made up from mouse clicks carry the emulation device id.
+		_tap(to_local(event.position), event.device != InputEvent.DEVICE_ID_EMULATION)
 
 
-func _tap(pos: Vector2) -> void:
+## On a touch screen there is no hover preview, so the first tap on an
+## empty spot shows the tower and its range, and a second tap builds it.
+func _tap(pos: Vector2, is_touch := false) -> void:
 	if paused or sim.winner >= 0:
 		return
 	hover = pos
+	if is_touch:
+		show_hover = true
 	# Tapping one of your towers opens its upgrade panel.
 	for t in me.towers:
 		if t.pos.distance_to(pos) <= Balance.TOWER_RADIUS + 6.0:
@@ -367,11 +373,23 @@ func _tap(pos: Vector2) -> void:
 		return
 	if not sim.is_valid_spot(me, pos):
 		_flash(pos, "Towers can't go on the path, trees, rocks or other towers.")
+		pending_spot = null
 	elif me.gold < sim.tower_cost(me, build_type):
 		_flash(pos, "Not enough gold.")
+		pending_spot = null
+	elif is_touch and (pending_spot == null or pending_spot.distance_to(pos) > 28.0):
+		pending_spot = pos
+		toast = "Tap again to build here."
+		toast_time = 2.0
+		_play("click", -8.0)
 	else:
+		if pending_spot != null and is_touch:
+			pos = pending_spot
 		sim.build(me, build_type, pos)
 		_play("build", -4.0)
+		pending_spot = null
+		if is_touch:
+			show_hover = false
 
 
 func _flash(pos: Vector2, msg: String) -> void:
@@ -384,6 +402,7 @@ func _flash(pos: Vector2, msg: String) -> void:
 
 func _on_tower_button(type: String) -> void:
 	build_type = type
+	pending_spot = null
 	selected_tower = null
 	_play("click", -6.0)
 	var spec: Dictionary = Balance.TOWERS[type]
@@ -604,6 +623,8 @@ func _draw_effects() -> void:
 func _draw_hover() -> void:
 	if not show_hover or paused or sim.winner >= 0 or selected_tower != null:
 		return
+	if pending_spot != null:
+		hover = pending_spot
 	if not me.field.has_point(hover):
 		return
 	var spec: Dictionary = Balance.TOWERS[build_type]
