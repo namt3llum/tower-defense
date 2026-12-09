@@ -16,7 +16,7 @@ const SPAWN_SPACING := 0.3
 const TOWER_RADIUS := 16.0
 const PATH_WIDTH := 40.0
 
-## Each tower you own makes your next one cost this much more (0.15 = +15%).
+## Each tower you own makes your next one cost this much more (0.10 = +10%).
 ## Keeps defense from scaling forever, so games end. Each upgrade level
 ## counts as a tower, and upgrades get pricier the same way.
 const TOWER_COST_GROWTH := 0.10
