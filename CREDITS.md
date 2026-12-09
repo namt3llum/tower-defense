@@ -26,7 +26,9 @@ unchanged, except the towers and troops below.
   tile 229 in ice blue and `sniper.png` tile 249 in gold with a gunmetal
   barrel. Gun and Sniper sit on a taller canvas, so they turn around their
   body. The base is tile 181 (the octagonal stone pad), set in a team-colored
-  rim: `tower_base_you.png` / `tower_base_foe.png`.
+  rim: `tower_base_you.png` / `tower_base_foe.png`. The foundation under
+  every tower on the field, `tower_pad.png`, is the same tile copied
+  unchanged (the game tints it grey).
 - Troops (`tools/bake_troops.py`): ground troops are drawn in their type's
   own colors and the game puts a team-colored disc under them. Runner is
   tile 247 (kept tan), Knight tile 245 turned to steel, Medic tile 246 turned
@@ -37,7 +39,7 @@ unchanged, except the towers and troops below.
   outline.
 
 The grass (with its tufts, clover, flowers and worn patches), river (with
-lily pads and reeds), dirt path (with cart ruts), cloud shadows and the
+lily pads and reeds), dirt path, cloud shadows and the
 hedge's dark bed are drawn in code
 (`assets/shaders/ground.gdshader` and `scripts/main.gd`). The HUD icons
 (coin, heart, gear) are vector shapes in `scripts/gfx.gd`.
