@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://eiklcgynosln"
-path="res://.godot/imported/medic.png-7f738fb6b0f2fd4c0e5dd6fd903ca2e4.ctex"
+uid="uid://c04qenuxqrw6s"
+path="res://.godot/imported/tower_base.png-88c2dee9db36d8182b06aff3599c6551.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sprites/medic.png"
-dest_files=["res://.godot/imported/medic.png-7f738fb6b0f2fd4c0e5dd6fd903ca2e4.ctex"]
+source_file="res://assets/sprites/tower_base.png"
+dest_files=["res://.godot/imported/tower_base.png-88c2dee9db36d8182b06aff3599c6551.ctex"]
 
 [params]
 
@@ -23,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

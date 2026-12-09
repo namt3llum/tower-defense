@@ -76,12 +76,19 @@ func _process(_delta: float) -> bool:
 	main._shortcut(ev)
 	check(not main.paused and main.screen == "", "Enter resumes from pause")
 
-	# Gold drops close together merge into one floating label.
+	# The "+N" gold label shows the drop that just landed (one label, never
+	# a running total), and only once the coins have arrived.
 	main.floaters.clear()
 	main._on_drop(10)
 	main._on_drop(12)
 	var hud_floats: Array = main.floaters.filter(func(f): return f.hud)
-	check(hud_floats.size() == 1 and hud_floats[0].amount == 22, "close drops merge")
+	check(hud_floats.size() == 1 and hud_floats[0].amount == 12, "gold label shows the last drop")
+	check(hud_floats[0].wait > 0.0, "gold label waits for the coins")
+	main._juice(5.0)
+	check(main.floaters.is_empty() or main.floaters.all(func(f): return f.wait > 0.0 or f.ttl > 0.0),
+		"floaters expire")
+	main._juice(5.0)
+	check(main.floaters.is_empty() and main.coins.is_empty(), "nothing lingers after a drop")
 
 	# Hints are hidden while the upgrade panel is open.
 	main.hints_done = false
@@ -122,6 +129,37 @@ func _process(_delta: float) -> bool:
 			"%s: tray clear of the field" % c[2])
 		if main.two_rows:
 			check(field_bottom <= main._tray_top() * k + 0.5, "%s: two-row tray clear of the field" % c[2])
+		# The tray has its own band and the field never runs under it.
+		var band: Rect2 = main._tray_band()
+		var field: Rect2 = main._field_ui()
+		check(not band.intersects(field), "%s: tray band doesn't overlap the field" % c[2])
+		for g in main.tray_groups:
+			check(band.encloses(g), "%s: tray groups sit in the band" % c[2])
+		# Hints sit on the river, clear of both lanes on every map.
+		var pill: Rect2 = main._pill_rect(400.0)
+		var w_top: float = pill.position.y * k - main.base_offset.y
+		var w_bot: float = pill.end.y * k - main.base_offset.y
+		for m in Maps.LIST:
+			var lo := 0.0
+			for p in m.points:
+				lo = maxf(lo, p.y)
+			var edge: float = Balance.PATH_WIDTH / 2.0 + 3.0
+			check(w_top >= lo + edge - 0.5 and w_bot <= 688.0 - lo - edge + 0.5,
+				"%s: hint pill clear of the lanes on %s" % [c[2], m.name])
+		# A touch at a world point builds right there (two taps).
+		var wspot := Vector2(880, 520) if c[2] == "16:9" else (Vector2(760, 470) if c[2] == "tablet" else Vector2(900, 470))
+		check(main.sim.is_valid_spot(me, wspot), "%s: test spot is valid" % c[2])
+		main.pending_spot = null
+		main.selected_tower = null
+		var n: int = me.towers.size()
+		for i in 2:
+			var tap := InputEventScreenTouch.new()
+			tap.pressed = true
+			tap.device = 0
+			tap.position = wspot + main.base_offset  # Logical screen point.
+			main._unhandled_input(tap)
+		check(me.towers.size() == n + 1 and me.towers[-1].pos.distance_to(wspot) < 0.01,
+			"%s: a tap at a world point builds there" % c[2])
 		print(c[2], " k=", k, " ui=", main.ui_size, " two_rows=", main.two_rows, " offset=", main.base_offset)
 	# On wide screens the tray groups go to the corners.
 	check(main.tray_groups[0].position.x <= 10.0 and main.tray_groups[2].end.x >= main.ui_size.x - 10.0,

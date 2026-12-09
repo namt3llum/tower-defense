@@ -23,7 +23,12 @@ unchanged, except the four turrets. Those were recolored with
 tower type has its own color: `gun.png` is tile 203 in white, `cannon.png`
 tile 226 in charcoal, `frost.png` tile 229 in ice blue and `sniper.png` tile
 249 in gold with a gunmetal barrel (on a taller canvas so it turns around
-its body). The grass, river and dirt path are drawn in code
+its body). Towers stand on tile 182 (`tower_base.png`, the square stone
+plinth). The troops (`troop_<type>_you.png` / `troop_<type>_foe.png`) were
+baked with `tools/bake_troops.py`: the colored parts of tiles 292 (Runner),
+270 (Swarm), 245 (Knight), 246 (Medic, grey parts turned white) and 268 +
+291 (Brute: hull and turret) are gradient-mapped to the team colors, and a
+dark outline is added. The grass, river and dirt path are drawn in code
 (`assets/shaders/ground.gdshader` and `scripts/main.gd`), and the HUD icons
 (coin, heart, gear) are vector shapes in `scripts/gfx.gd`.
 

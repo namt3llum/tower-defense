@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cppx1qcsh5q6"
-path="res://.godot/imported/plane.png-dfe6b236b6a55b9b4c7e93da2a50d500.ctex"
+uid="uid://bncn60de36xh1"
+path="res://.godot/imported/troop_medic_you.png-47337550ea80bc918822ab2a8f7795a6.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sprites/plane.png"
-dest_files=["res://.godot/imported/plane.png-dfe6b236b6a55b9b4c7e93da2a50d500.ctex"]
+source_file="res://assets/sprites/troop_medic_you.png"
+dest_files=["res://.godot/imported/troop_medic_you.png-47337550ea80bc918822ab2a8f7795a6.ctex"]
 
 [params]
 
@@ -23,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

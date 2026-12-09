@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://tb6j0x7ob8vs"
-path="res://.godot/imported/runner.png-c895bc34a9af9840dbaef7f818cd7d86.ctex"
+uid="uid://cxobjwkj70xra"
+path="res://.godot/imported/troop_knight_you.png-4bd595395f4c95f5088d1336a3c244b7.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sprites/runner.png"
-dest_files=["res://.godot/imported/runner.png-c895bc34a9af9840dbaef7f818cd7d86.ctex"]
+source_file="res://assets/sprites/troop_knight_you.png"
+dest_files=["res://.godot/imported/troop_knight_you.png-4bd595395f4c95f5088d1336a3c244b7.ctex"]
 
 [params]
 
@@ -23,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""
