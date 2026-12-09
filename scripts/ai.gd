@@ -21,6 +21,19 @@ var _upgrade_target = null
 var only_troop := ""
 var only_tower := ""
 
+## How well the AI plays, 0..1. Low skill places towers worse and ignores
+## what the opponent is doing more often.
+var skill := 0.7
+## Play style, picked at random per game unless set:
+##   balanced: the default mix.
+##   turtle:   a bit more defense, then big waves of tough troops.
+##   rusher:   light defense, saves up and sends big waves.
+##   builder:  loves upgrades, attacks with knights and brutes.
+const STYLES := ["balanced", "turtle", "rusher", "builder"]
+var style := "balanced"
+## Rushers save for a wave this big (gold) before attacking.
+var _wave_target := 0
+
 
 func _init(p_sim: Sim, p_side: Side, seed_value: int = -1) -> void:
 	sim = p_sim
@@ -29,6 +42,7 @@ func _init(p_sim: Sim, p_side: Side, seed_value: int = -1) -> void:
 		_rng.seed = seed_value
 	else:
 		_rng.randomize()
+	style = STYLES[_rng.randi_range(0, STYLES.size() - 1)]
 	var samples := side.lane.samples(10.0)
 	for type in Balance.TOWERS:
 		var rng: float = Balance.TOWERS[type].range
@@ -76,8 +90,12 @@ func _think() -> void:
 		if spot == null:
 			done = true  # Nowhere left to build; pick something else.
 	else:
-		# Send troops in a burst: bunched troops overwhelm towers better
-		# than a trickle, and it keeps the AI spending its income.
+		# Save up and send troops in waves: a bunch overwhelms towers better
+		# than a trickle. Rushers wait for the biggest waves.
+		if side.gold < _wave_target:
+			return
+		var wave := Vector2(4.0, 7.0) if style in ["rusher", "turtle"] else Vector2(2.0, 4.5)
+		_wave_target = int(side.income * _rng.randf_range(wave.x, wave.y) * skill)
 		var budget := int(side.gold * _rng.randf_range(0.6, 1.0))
 		var cost: int = Balance.TROOPS[_plan].cost
 		while budget >= cost and sim.summon(side, _plan):
@@ -100,7 +118,13 @@ func _choose_plan() -> String:
 		incoming_hp += t.hp
 		danger = maxf(danger, t.dist / side.lane.length)
 	var dps := side.total_dps()
-	var wanted_dps := 8.0 + enemy_hp_rate * 0.65 + incoming_hp * 0.04
+	var wanted_dps := 8.0 + enemy_hp_rate * 0.55 + incoming_hp * 0.04
+	match style:
+		"turtle": wanted_dps *= 1.05
+		"rusher": wanted_dps *= 0.9
+	# Weaker AIs misjudge how much defense they need, usually overbuilding
+	# it, which starves their attack.
+	wanted_dps *= 1.0 + (1.0 - skill) * _rng.randf_range(-0.3, 0.9)
 	if danger > 0.75 and incoming_hp > dps * 3.0:
 		wanted_dps *= 1.3
 
@@ -136,6 +160,8 @@ func _defense_plan(force: bool) -> String:
 		if value > best_value:
 			best_value = value
 			best_up = t
+	if style == "builder":
+		best_value *= 1.4
 	if best_up != null and best_value >= new_value:
 		_upgrade_target = best_up
 		return "upgrade"
@@ -160,6 +186,8 @@ func _tower_type() -> String:
 		return only_tower
 	if side.towers.size() < 2:
 		return "gun"
+	if _rng.randf() > skill:
+		return Balance.TOWERS.keys()[_rng.randi_range(0, Balance.TOWERS.size() - 1)]
 	var seen := {"runner": 0.0, "swarm": 0.0, "knight": 0.0, "brute": 0.0}
 	for t in side.troops:
 		seen[t.type] += 1.0
@@ -180,6 +208,8 @@ func _tower_type() -> String:
 func _troop_plan(queued: int) -> String:
 	if only_troop != "":
 		return only_troop
+	if _rng.randf() > skill:
+		return Balance.TROOPS.keys()[_rng.randi_range(0, Balance.TROOPS.size() - 1)]
 	var enemy := sim.opponent(side)
 	var counts := {"gun": 0, "cannon": 0, "frost": 0, "sniper": 0}
 	for t in enemy.towers:
@@ -191,6 +221,16 @@ func _troop_plan(queued: int) -> String:
 		"knight": 0.6 + counts.gun * 0.5,
 		"brute": (1.0 if queued < 4 else 3.0) + splash * 0.4,
 	}
+	match style:
+		"turtle":
+			w.brute *= 1.5
+			w.runner *= 0.6
+		"rusher":
+			w.runner *= 1.3
+			w.swarm *= 1.5
+		"builder":
+			w.knight *= 1.6
+			w.brute *= 1.4
 	for type in w:
 		if side.gold < Balance.TROOPS[type].cost and type != "runner":
 			w[type] *= 0.3
@@ -221,7 +261,8 @@ func _best_spot(type: String):
 	for s in _spots[type]:
 		if sim.is_valid_spot(side, s.pos):
 			options.append(s.pos)
-			if options.size() >= 4:
+			# Lower skill picks from more (worse) spots.
+			if options.size() >= int(lerpf(12.0, 3.0, skill)):
 				break
 	if options.is_empty():
 		return null

@@ -19,7 +19,7 @@ const PATH_WIDTH := 40.0
 ## Each tower you own makes your next one cost this much more (0.15 = +15%).
 ## Keeps defense from scaling forever, so games end. Each upgrade level
 ## counts as a tower, and upgrades get pricier the same way.
-const TOWER_COST_GROWTH := 0.15
+const TOWER_COST_GROWTH := 0.10
 
 ## Selling a tower refunds this share of everything spent on it.
 const SELL_REFUND := 0.6
@@ -46,8 +46,8 @@ const TOWERS := {
 		"blurb": "Fast shots",
 	},
 	"cannon": {
-		"name": "Cannon", "cost": 95, "range": 130.0, "damage": 22.0,
-		"cooldown": 1.7, "splash": 40.0, "color": Color("b4a7d6"),
+		"name": "Cannon", "cost": 95, "range": 130.0, "damage": 20.0,
+		"cooldown": 1.7, "splash": 36.0, "color": Color("b4a7d6"),
 		"blurb": "Splash",
 	},
 	"frost": {
@@ -68,22 +68,22 @@ const TOWERS := {
 const TROOPS := {
 	"runner": {
 		"name": "Runner", "cost": 20, "hp": 70.0, "speed": 90.0, "armor": 0.0,
-		"income": 1, "bounty": 4, "damage": 1, "size": 9.0, "count": 1,
+		"income": 1, "bounty": 8, "damage": 1, "size": 9.0, "count": 1,
 		"blurb": "Cheap, fast",
 	},
 	"swarm": {
-		"name": "Swarm", "cost": 35, "hp": 34.0, "speed": 100.0, "armor": 0.0,
-		"income": 2, "bounty": 2, "damage": 1, "size": 7.0, "count": 3,
+		"name": "Swarm", "cost": 35, "hp": 38.0, "speed": 100.0, "armor": 0.0,
+		"income": 2, "bounty": 4, "damage": 1, "size": 7.0, "count": 3,
 		"blurb": "3 small troops",
 	},
 	"knight": {
 		"name": "Knight", "cost": 42, "hp": 115.0, "speed": 65.0, "armor": 4.0,
-		"income": 2, "bounty": 8, "damage": 2, "size": 11.0, "count": 1,
+		"income": 2, "bounty": 16, "damage": 2, "size": 11.0, "count": 1,
 		"blurb": "Armored",
 	},
 	"brute": {
 		"name": "Brute", "cost": 60, "hp": 180.0, "speed": 50.0, "armor": 0.0,
-		"income": 3, "bounty": 10, "damage": 3, "size": 14.0, "count": 1,
+		"income": 3, "bounty": 20, "damage": 3, "size": 14.0, "count": 1,
 		"blurb": "Tough, slow",
 	},
 }

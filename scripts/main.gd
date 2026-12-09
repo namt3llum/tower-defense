@@ -3,10 +3,11 @@ extends Node2D
 ## All rules live in Sim (scripts/sim.gd); the computer is AIPlayer.
 ## Art, sounds and fonts are Kenney CC0 packs; see CREDITS.md.
 
+## Seconds between AI decisions, and how well it plays (0..1).
 const DIFFICULTIES := {
-	"Easy": 2.5,    # Seconds between AI decisions.
-	"Normal": 1.2,
-	"Hard": 0.6,
+	"Easy": {"think": 2.2, "skill": 0.3},
+	"Normal": {"think": 1.2, "skill": 0.7},
+	"Hard": {"think": 0.6, "skill": 1.0},
 }
 
 const PLAYER_TINT := Color("7fb2ff")
@@ -124,7 +125,8 @@ func _new_game(difficulty: String) -> void:
 	me = sim.sides[0]
 	foe = sim.sides[1]
 	ai = AIPlayer.new(sim, foe)
-	ai.think_interval = DIFFICULTIES[difficulty]
+	ai.think_interval = DIFFICULTIES[difficulty].think
+	ai.skill = DIFFICULTIES[difficulty].skill
 	sim.game_over.connect(_on_game_over)
 	selected_tower = null
 	speed = 1
@@ -838,7 +840,7 @@ func _refresh_ui() -> void:
 	lbl_drop.text = "Gold drop in %.0f" % ceilf(sim.drop_timer)
 	if toast_time > 0.0:
 		lbl_drop.text = toast
-	lbl_foe.text = "Computer  %d lives  +%d" % [foe.lives, foe.income]
+	lbl_foe.text = "%s AI  %d lives  +%d" % [ai.style.capitalize(), foe.lives, foe.income]
 	for type in tower_buttons:
 		var cost := sim.tower_cost(me, type)
 		var b: Button = tower_buttons[type]
