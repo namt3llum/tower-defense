@@ -1,9 +1,10 @@
 extends SceneTree
 ## Balance report: pits an AI limited to one troop (or tower) type against
-## the normal AI on every map and prints win rates. Not a pass/fail test.
+## the normal AI on every map and prints win rates, then compares play
+## styles and difficulty levels. Not a pass/fail test (about 3 minutes).
 ## Run: godot --headless --path . -s res://tests/balance_report.gd
 
-const GAMES_PER_MAP := 10
+const GAMES_PER_MAP := 8
 
 
 func _init() -> void:
