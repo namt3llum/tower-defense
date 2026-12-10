@@ -40,24 +40,30 @@ const TOWER_R := 22.0
 const RIM_OUT := 23.0       ## Outer radius of the level rim...
 const RIM_IN := 19.5        ## ...and inner (the pad shows inside it).
 const TOWER_OUTLINE := Color("1b2230")
-## Turret art per type: one PNG per level (res://assets/sprites/NAME.png).
-## Swapping in new art is one name here. "steel" recolors a bronze turret
-## to cool steel at load (Gun, so it never reads as the bronze Cannon);
-## set it false once the art is painted steel. "accent" backs the Build
-## card icon.
+## Turret art per type: one PNG per level (res://assets/sprites/NAME.png),
+## each centred on its swivel mount (tools/process_painted.py), with the
+## barrel or crystal pointing up past it. Swapping in new art is one name
+## here. "steel" recolors the turret to cool steel at load (Gun, so it
+## never reads as the bronze Cannon). "accent" backs the Build card icon
+## (its inner disc is the accent lightened, or "badge" when given).
+## "reach" (world px, Lv1) is how far the barrel tip may reach from the
+## pivot: past the level rim (RIM_OUT) by a few px, longest for the Sniper.
 const TURRET_ART := {
-	"gun": {"files": ["gun_1", "gun_2", "gun_3"], "steel": true, "accent": Color("8a96a3")},
-	"cannon": {"files": ["cannon_1", "cannon_2", "cannon_3"], "steel": false, "accent": Color("b8742e")},
-	"frost": {"files": ["frost_1", "frost_2", "frost_3"], "steel": false, "accent": Color("5bc8e8")},
-	"sniper": {"files": ["sniper_1", "sniper_2", "sniper_3"], "steel": false, "accent": Color("6b7b4a")},
+	"gun": {"files": ["gun_1", "gun_2", "gun_3"], "steel": true, "accent": Color("8a96a3"), "reach": 29.0},
+	"cannon": {"files": ["cannon_1", "cannon_2", "cannon_3"], "steel": false, "accent": Color("b8742e"),
+		"reach": 29.0},
+	"frost": {"files": ["frost_1", "frost_2", "frost_3"], "steel": false, "accent": Color("5bc8e8"),
+		"reach": 31.0, "badge": Color("2c7194")},
+	"sniper": {"files": ["sniper_1", "sniper_2", "sniper_3"], "steel": false, "accent": Color("6b7b4a"),
+		"reach": 33.0},
 }
-## Every turret is fitted to the same size, whatever its bitmap: at most
-## TURRET_PX wide (barrels included) and a swivel plate (outline included)
-## of at most TURRET_PLATE radius, so the level rim always shows round it.
-## Then each level is drawn a step bigger.
-const TURRET_PX := 47.0
-const TURRET_PLATE := 17.0
-const LEVEL_STEP := [1.0, 1.1, 1.2]
+## Every turret is fitted the same way, whatever its bitmap: the barrel tip
+## at most "reach" from the pivot, and the mount (outline included) at most
+## TURRET_PLATE radius, so it sits on the pad inside the level rim. Then
+## each level is drawn a step bigger (the art itself grows too).
+const TURRET_PLATE := 16.5
+const CARD_TURRET := 52.0   ## Build card: turret length (tip to mount back) at k = 1.
+const LEVEL_STEP := [1.0, 1.06, 1.12]
 const LEVEL_RIM := [Color("9aa3b2"), Color("c58b4a"), Color("f2c94c")]
 ## Painted decor is bright: a touch of shade so it sits in the lawn.
 const DECOR_TINT := {
@@ -157,7 +163,8 @@ var sfx_slider: HSlider
 
 var tex := {}
 var muzzle := {}            ## Muzzle distance from the tower centre at Lv1 size, per turret texture.
-var turret_k := {}          ## Draw scale per turret texture (see TURRET_PX), times 1 / PAINT_PX.
+var mount_r := {}           ## Drawn reach behind the pivot per turret texture (world px).
+var turret_k := {}          ## Draw scale per turret texture (see TURRET_ART reach), times 1 / PAINT_PX.
 var dirt_tex: CanvasTexture
 var sfx := {}
 var sfx_cooldown := {}
@@ -249,8 +256,13 @@ func _load_assets() -> void:
 				t = _steel(t)
 			tex[key] = t
 			var w := t.get_width() / PAINT_PX
-			turret_k[key] = minf(TURRET_PX / w, TURRET_PLATE / _plate_radius(t))
-			muzzle[key] = w / 2.0 * turret_k[key] * 0.86
+			turret_k[key] = minf(art.reach / (w / 2.0), TURRET_PLATE / _plate_radius(t))
+			muzzle[key] = _muzzle_reach(t) * turret_k[key]
+			var timg := t.get_image()
+			if timg.is_compressed():
+				timg.decompress()
+			var used := timg.get_used_rect()
+			mount_r[key] = (used.end.y - t.get_height() / 2.0) / PAINT_PX * turret_k[key]
 	# Ground textures, repeating (the river and lawn sample them in the
 	# ground shader; the path draws world-anchored regions of the dirt).
 	dirt_tex = CanvasTexture.new()
@@ -1720,11 +1732,17 @@ func _tower_art(ci: CanvasItem, c: Vector2, type: String, k: float, ours: bool,
 		ci.draw_circle(c, (RIM_OUT + 3.8) * k, Color(team.lightened(0.12), 0.95 * alpha), true, -1.0, true)
 	var mod := Color(dim, dim, dim, alpha)
 	if card:
-		# Build card: the bare turret on its type badge (drawn by the card).
+		# Build card: the bare turret on its type badge (drawn by the card),
+		# its whole silhouette (mount back to barrel tip) centred and fitted
+		# to the badge, so the barrel just touches the rim.
 		var ct: Texture2D = tex["%s_1%s" % [type, g]]
-		_spr(ci, ct, c + Vector2(1.0, 2.0) * k, angle, turret_k[type + "_1"] * k / PAINT_PX,
+		var tip: float = muzzle[type + "_1"]
+		var back: float = mount_r[type + "_1"] + 1.0
+		var fk := k * CARD_TURRET / (tip + back)
+		var cc := c + Vector2(0, (tip - back) / 2.0 * fk).rotated(angle)
+		_spr(ci, ct, cc + Vector2(1.0, 2.0) * k, angle, turret_k[type + "_1"] * fk / PAINT_PX,
 			Color(0, 0, 0, 0.3 * alpha))
-		_spr(ci, ct, c, angle, turret_k[type + "_1"] * k / PAINT_PX, mod)
+		_spr(ci, ct, cc, angle, turret_k[type + "_1"] * fk / PAINT_PX, mod)
 		return
 	ci.draw_circle(c, (RIM_OUT + 1.5) * k, Color(TOWER_OUTLINE * mod, alpha), true, -1.0, true)
 	ci.draw_circle(c, RIM_OUT * k, Color(rim * mod, alpha), true, -1.0, true)
@@ -1744,6 +1762,20 @@ func _tower_art(ci: CanvasItem, c: Vector2, type: String, k: float, ours: bool,
 		var col := Color(0.75, 0.95, 1.0) if type == "frost" else Color(1.0, 0.82, 0.45)
 		ci.draw_circle(tip, (3.0 + 4.0 * f) * k, Color(col, 0.55 * f))
 		ci.draw_circle(tip, (1.5 + 2.0 * f) * k, Color(1, 1, 0.92, f))
+
+
+## Distance (world px, unscaled) from a turret bitmap's centre to its
+## barrel tip, straight up (the turret art points up).
+func _muzzle_reach(t: Texture2D) -> float:
+	var img := t.get_image()
+	if img.is_compressed():
+		img.decompress()
+	var c := img.get_size() / 2
+	var y := 0
+	while y < c.y and img.get_pixel(c.x, y).a < 0.5 and img.get_pixel(c.x - 1, y).a < 0.5 \
+			and img.get_pixel(c.x + 1, y).a < 0.5:
+		y += 1
+	return (c.y - y - 1.0) / PAINT_PX
 
 
 ## Radius (world px) of the solid disc round a turret bitmap's centre: its
@@ -1774,15 +1806,16 @@ func _steel(t: Texture2D) -> Texture2D:
 	if img.is_compressed():
 		img.decompress()
 	img.convert(Image.FORMAT_RGBA8)
-	var dark := Color("262c36")
-	var body := Color("8a96a3")
-	var hi := Color("ccd5df")
+	# A touch darker and bluer than the pale stone pad, so it stands off it.
+	var dark := Color("1c222c")
+	var body := Color("7d8b9c")
+	var hi := Color("d2dbe6")
 	for y in img.get_height():
 		for x in img.get_width():
 			var p := img.get_pixel(x, y)
 			if p.a <= 0.0:
 				continue
-			var l := clampf((p.r * 0.299 + p.g * 0.587 + p.b * 0.114) * 1.1, 0.0, 1.0)
+			var l := clampf((p.r * 0.299 + p.g * 0.587 + p.b * 0.114 - 0.45) * 1.3 + 0.5, 0.0, 1.0)
 			var s := dark.lerp(body, l / 0.5) if l < 0.5 else body.lerp(hi, (l - 0.5) / 0.5)
 			s = p.lerp(s, 0.88)
 			s.a = p.a
@@ -2661,7 +2694,11 @@ func _paint_tower_button(b: Button, st: Dictionary, type: String) -> void:
 		accent = accent.lerp(Color(accent.get_luminance(), accent.get_luminance(), accent.get_luminance()), 0.5)
 	b.draw_circle(icon_c + Vector2(0, 1.5), 22.5, Color(0, 0, 0, 0.22))
 	b.draw_circle(icon_c, 22.0, accent)
-	b.draw_circle(icon_c, 18.5, accent.lightened(0.3))
+	# Frost's inner disc is a deep ice blue, so the pale crystal shows on it.
+	var inner: Color = TURRET_ART[type].get("badge", accent.lightened(0.3))
+	if not afford:
+		inner = inner.lerp(Color(inner.get_luminance(), inner.get_luminance(), inner.get_luminance()), 0.5)
+	b.draw_circle(icon_c, 18.5, inner)
 	b.draw_arc(icon_c, 21.0, 0, TAU, 36, TOWER_OUTLINE, 2.0, true)
 	_tower_art(b, icon_c, type, 0.8, true, 0.0, 0.0, 1.0 if afford else 0.75, false, 1.0,
 		not afford, 1, true)

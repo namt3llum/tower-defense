@@ -6,7 +6,13 @@ with FLUX.1 schnell for this game, see CREDITS.md). It stays out of the
 repo; this script reads it and writes only the processed assets.
 
     python3 -I tools/process_painted.py RAW_DIR [OUT_DIR] [CUT_CACHE]
-        [--only NAME,NAME] [--grass FILE] [--grass-calm K]
+        --raw2 RAW2_DIR [--only NAME,NAME] [--grass FILE] [--grass-calm K]
+
+RAW_DIR is the first painted set (td_painted: troops, keep, decor, water);
+RAW2_DIR the second (td_painted2: turrets with real barrels, the tower
+base, calmer lawn and dirt). A pick written "v2:NAME" comes from RAW2_DIR,
+a bare NAME from RAW_DIR. Both sets use the same SUBJECT_sSEED names, so
+v2 cut-outs are cached apart (CUT_CACHE/v2).
 
 OUT_DIR defaults to assets/sprites next to this script, CUT_CACHE (rembg
 cut-outs, slow to make) to /tmp/painted_cut. --only remakes just the named
@@ -44,8 +50,7 @@ PX = 2.0  # Texels per world pixel for every sprite (the game draws at 1/PX: on 
 
 # Picks: raw subject -> output. "face" is where the raw art points
 # (degrees, 0 = up, 90 = right); units are turned to face right, turrets
-# to face up. "size" is the world size of the longest side (units) or the
-# radius of the round swivel plate (turrets).
+# to face up. "size" is the world size of the longest side (units).
 UNITS = {
     "troop_runner": ("runner_s2", 0, 38),
     "troop_knight": ("knight_s2", 0, 46),
@@ -53,18 +58,45 @@ UNITS = {
     "troop_brute": ("brute_s2", 180, 46),
     "troop_swarm": ("swarm_s2", 0, 26),
 }
-# Turret: plate radius in world px grows a little per level.
+# Turrets (set 2: real barrels/crystals past the mount). "face" is where
+# the barrel points in the raw art, or "auto": found from the pixels
+# farthest from the mount centre (the barrel tip), so a slightly tilted
+# painting is turned exactly upright. Each is baked centred on its mount
+# (the swivel), at TURRET_REACH world px from there to the farthest pixel;
+# the game fits the mount and the reach (scripts/main.gd TURRET_PLATE,
+# TURRET_ART reach). Picks: one mount style per type (all seeds compared by
+# mount/reach ratio: a bigger mount reads better small); the art carries
+# the level:
+#   Gun (steel, recoloured in game): s6 at every level, the same dark
+#     round mount: one barrel, then a barrel with a glowing breech, then
+#     the heavy ribbed ring (mount/reach .55 / .56 / .70).
+#   Cannon (bronze): s3 at every level: a stubby mortar, then a long
+#     barrel, then the long barrel in gold brackets. Thick barrels.
+#   Frost (silver + ice): s6 at every level, a dark slate plate: one
+#     crystal, then two crystals in a V, then a big crystal plus a second
+#     on a glowing ring (painted pointing up; its side crystal fools
+#     "auto", so face 0).
+#   Sniper (dark steel, long barrel): s5 a thin barrel on a small disc
+#     (s2's is 11x its mount, too long to fit), then s2 at L2/L3: a long
+#     barrel on a bigger armoured mount.
+# Seeds 1 and 4 are mostly painted diagonal: "auto" turns them, but a
+# rear stock or side part can be farther than the muzzle, so check.
+TURRET_REACH = 34.0
+# Turrets whose painted bronze/copper trim is turned to silver, so the
+# type reads by material (Frost: silver + ice only).
+SILVER = {"frost_1", "frost_2", "frost_3"}
 TURRETS = {
-    "gun_1": ("gun_l1_s2", 0, 17.0), "gun_2": ("gun_l2_s2", 0, 17.5), "gun_3": ("gun_l3_s2", 0, 17.5),
-    "cannon_1": ("cannon_l1_s1", 0, 16.5), "cannon_2": ("cannon_l2_s1", 45, 13.0),
-    "cannon_3": ("cannon_l3_s1", 45, 13.5),
-    "frost_1": ("frost_l1_s2", 0, 17.0), "frost_2": ("frost_l2_s2", 0, 17.5), "frost_3": ("frost_l3_s2", 0, 18.0),
-    "sniper_1": ("sniper_l1_s3", 180, 15.0), "sniper_2": ("sniper_l2_s3", 180, 16.0),
-    "sniper_3": ("sniper_l3_s3", 180, 16.5),
+    "gun_1": ("v2:gun_l1_s6", "auto"), "gun_2": ("v2:gun_l2_s6", "auto"), "gun_3": ("v2:gun_l3_s6", "auto"),
+    "cannon_1": ("v2:cannon_l1_s3", "auto"), "cannon_2": ("v2:cannon_l2_s3", "auto"),
+    "cannon_3": ("v2:cannon_l3_s3", "auto"),
+    "frost_1": ("v2:frost_l1_s6", "auto"), "frost_2": ("v2:frost_l2_s6", "auto"),
+    "frost_3": ("v2:frost_l3_s6", 0),
+    "sniper_1": ("v2:sniper_l1_s5", "auto"), "sniper_2": ("v2:sniper_l2_s2", "auto"),
+    "sniper_3": ("v2:sniper_l3_s2", "auto"),
 }
 # Round things: output -> (raw, world diameter of the content).
 ROUND = {
-    "tower_base": ("tower_base_s3", 39.0),
+    "tower_base": ("v2:tower_base_s2", 39.0),
     "hq": ("hq_s3", 84.0),
 }
 # Decor keeps the Kenney 128px canvas the game was laid out for: content
@@ -74,9 +106,13 @@ DECOR = {
     "bush": ("bush_s3", 104), "rock_a": ("rock_s3", 70), "rock_b": ("rock_s2", 100),
     "rock_c": ("rock_s4", 82),
 }
+# Lawn and path from set 2: lawn_c s2 is the calmest lawn (a flat field
+# with faint pebble shapes the shader all but flattens); lawn_a s4 and the
+# old tex_grass s2 (big leaves, clovers) were busier at 1x. dirt_b s2 is
+# the most even dirt.
 TEXTURES = {
-    "ground_grass": ("tex_grass_s2", 512),
-    "ground_dirt": ("tex_dirt_s2", 512),
+    "ground_grass": ("v2:lawn_c_s2", 512),
+    "ground_dirt": ("v2:dirt_b_s2", 512),
     "ground_water": ("tex_water_s2", 256),
 }
 TEAM_ITEMS = {"troop_runner", "troop_knight", "troop_medic", "troop_brute", "troop_swarm", "hq"}
@@ -99,11 +135,23 @@ TEAM_TUNE = {
 DECOR_SAT = {"bush": 0.85}
 
 
+RAW = {}  # "v1" / "v2" -> raw folder (set in main).
+
+
+def where(name, cache=None):
+    """'v2:NAME' -> (set 2 folder, NAME, cache/v2); bare NAME -> set 1."""
+    tag, _, base = name.rpartition(":")
+    tag = tag or "v1"
+    return RAW[tag], base, (cache if tag == "v1" else os.path.join(cache, tag)) if cache else None
+
+
 def original(raw_dir, name):
+    raw_dir, name, _ = where(name)
     return Image.open(os.path.join(raw_dir, name + ".png")).convert("RGB")
 
 
 def cut(raw_dir, cache, name):
+    raw_dir, name, cache = where(name, cache)
     os.makedirs(cache, exist_ok=True)
     path = os.path.join(cache, name + ".png")
     if not os.path.exists(path):
@@ -250,21 +298,61 @@ def unit(raw, face, world):
     return square(fit(im, scale))
 
 
-def turret(raw, face, plate, orig):
-    im = clean(raw, orig)
-    if face:
-        im = im.rotate(face, Image.BICUBIC, expand=False)
+def silver(im, amount=0.85):
+    """Warm trim (hues 5-60 deg) to neutral silver, keeping its shading."""
+    al = im.getchannel("A")
+    hsv = np.asarray(im.convert("RGB").convert("HSV")).astype(np.float32)
+    h = hsv[..., 0] * 360.0 / 255.0
+    w = np.clip(1.0 - np.maximum(0.0, np.maximum(5.0 - h, h - 60.0)) / 15.0, 0.0, 1.0)
+    w *= h < 120.0
+    hsv[..., 1] *= 1.0 - amount * w
+    hsv[..., 2] = np.clip(hsv[..., 2] * (1.0 + 0.12 * w), 0, 255)
+    out = Image.fromarray(hsv.astype(np.uint8), "HSV").convert("RGBA")
+    out.putalpha(al)
+    return out
+
+
+def mount(im):
+    """The swivel mount is the biggest round part: its centre is the point
+    deepest inside the shape (that is what the turret turns around)."""
     al = np.asarray(im.getchannel("A")) > 128
-    # The swivel plate is the biggest round part: its centre is the point
-    # deepest inside the shape, and that is what the turret turns around.
     dist = ndimage.distance_transform_edt(al)
     cy, cx = np.unravel_index(np.argmax(dist), dist.shape)
-    r_in = dist[cy, cx]
+    return cx, cy, dist[cy, cx]
+
+
+def barrel_angle(im):
+    """Where the barrel points (degrees clockwise from up): the direction
+    from the mount centre to the farthest 1.5% of the shape's pixels."""
+    cx, cy, _ = mount(im)
+    ys, xs = np.nonzero(np.asarray(im.getchannel("A")) > 128)
+    d = np.hypot(xs - cx, ys - cy)
+    far = d >= np.quantile(d, 0.985)
+    vx, vy = (xs[far] - cx).mean(), (ys[far] - cy).mean()
+    return float(np.degrees(np.arctan2(vx, -vy)))
+
+
+def turret(raw, face, orig):
+    im = clean(raw, orig)
+    # Rotate about the mount centre (pad first so nothing is clipped).
+    side = int(max(im.size) * 1.5)
+    big = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+    big.paste(im, ((side - im.width) // 2, (side - im.height) // 2))
+    im = big
+    if face == "auto":
+        face = barrel_angle(im)
+    turn = face
+    if face:
+        cx, cy, _ = mount(im)
+        im = im.rotate(face, Image.BICUBIC, expand=False, center=(cx, cy))
+    cx, cy, r_in = mount(im)
     ys, xs = np.nonzero(np.asarray(im.getchannel("A")) > 16)
     reach = np.sqrt((xs - cx) ** 2 + (ys - cy) ** 2).max() + 2
     box = (int(cx - reach), int(cy - reach), int(cx + reach), int(cy + reach))
     im = im.crop(box)
-    scale = plate * PX / r_in
+    # Bake at TURRET_REACH world px (the most the game draws it), at PX.
+    scale = TURRET_REACH * PX / reach
+    turret.info = "turn %.0f  mount/reach %.2f" % (turn, r_in / reach)
     # Pad so the outline has room, then a crisp dark rim round the turret:
     # it lifts it off the stone pad, which is close in color.
     out = fit(im, scale)
@@ -317,7 +405,10 @@ def seamless(a, rng):
 
 
 def texture(raw_dir, name, size, kind, src=None, calm=None):
-    im = Image.open(src or os.path.join(raw_dir, name + ".png")).convert("RGB")
+    if src is None:
+        raw_dir, name, _ = where(name)
+        src = os.path.join(raw_dir, name + ".png")
+    im = Image.open(src).convert("RGB")
     # The art has a painted vignette/border of rocks: use the calmer centre.
     w = im.width
     c = int(w * 0.07)
@@ -339,11 +430,13 @@ def main():
     ap.add_argument("raw")
     ap.add_argument("out", nargs="?")
     ap.add_argument("cache", nargs="?", default="/tmp/painted_cut")
+    ap.add_argument("--raw2", default="/root/painted2/td_painted2", help="second painted set (v2: picks)")
     ap.add_argument("--only", default="", help="comma list of outputs to remake")
     ap.add_argument("--grass", default=None, help="lawn image to use instead of the raw pick")
     ap.add_argument("--grass-calm", type=float, default=None, help="lawn contrast kept (0..1)")
     args = ap.parse_args()
     raw, cache = args.raw, args.cache
+    RAW["v1"], RAW["v2"] = raw, args.raw2
     here = os.path.dirname(os.path.abspath(__file__))
     out = args.out or os.path.join(here, "..", "assets", "sprites")
     only = set(filter(None, args.only.split(",")))
@@ -367,11 +460,13 @@ def main():
     for name, (src, face, world) in UNITS.items():
         if want(name):
             save(unit(cut(raw, cache, src), face, world), name, True)
-    for name, (src, face, plate) in TURRETS.items():
+    for name, (src, face) in TURRETS.items():
         if want(name):
-            img, reach = turret(cut(raw, cache, src), face, plate, original(raw, src))
+            img, reach = turret(cut(raw, cache, src), face, original(raw, src))
+            if name in SILVER:
+                img = silver(img)
             save(img, name, False)
-            report[-1] += "  reach %.1f" % reach
+            report[-1] += "  reach %.1f  %s" % (reach, turret.info)
     for name, (src, world) in ROUND.items():
         if not want(name):
             continue

@@ -18,14 +18,14 @@ uniform sampler2D water_tex : source_color, repeat_enable, filter_linear_mipmap;
 uniform float grass_tile = 300.0;         // World px per lawn tile.
 // Mean colors of the textures (after the lawn's desaturation), so each
 // half's lawn averages exactly its grass color and the paint gives detail.
-uniform vec3 grass_mean = vec3(0.353, 0.531, 0.261);
-// Lawn calm, so towers and troops stay the most contrasty things. Retune
-// these (and grass_mean) when a calmer lawn texture lands:
+uniform vec3 grass_mean = vec3(0.588, 0.672, 0.327);
+// Lawn calm, so towers and troops stay the most contrasty things. Tuned
+// for the calm lawn_c s2 tile (retune these and grass_mean for a new one):
 //   lawn_contrast: share of the paint's value range kept (1 = raw paint).
 //   lawn_flat: blend toward the flat half color (0 = all paint).
 //   lawn_sat: paint saturation kept, before the tint to the half color.
-uniform float lawn_contrast = 0.55;
-uniform float lawn_flat = 0.35;
+uniform float lawn_contrast = 0.6;
+uniform float lawn_flat = 0.32;
 uniform float lawn_sat = 0.78;
 uniform vec3 water_mean = vec3(0.256, 0.721, 0.787);
 
