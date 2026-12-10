@@ -22,9 +22,11 @@ The effect sprites were copied from Kenney's pack and renamed; they are
 otherwise unchanged.
 
 The painted art was generated as 1024px images on white (four to six seeds
-per subject, in two sets: the second has the turrets with real barrels,
-the tower base and the lawn and path textures; the raw sets are not in the
-repo). `tools/process_painted.py RAW_DIR --raw2 RAW2_DIR` rebuilds every
+per subject, in four sets: the second has the turrets with real barrels,
+the tower base and the path texture, the third the twin-barrelled Gun, the
+fourth the lawn; the raw sets are not in the repo).
+`tools/process_painted.py RAW_DIR --raw2 RAW2_DIR --raw3 RAW3_DIR
+--raw4 RAW4_DIR` rebuilds every
 painted asset from them: background removal (rembg,
 "isnet-general-use"), baked shadows cut, trimmed and downscaled to 2 texels
 per world pixel, a dark outline on the turrets, a red `_foe` copy of each

@@ -53,12 +53,14 @@ const TOWER_OUTLINE := Color("1b2230")
 ## never reads as the bronze Cannon). "accent" backs the Build card icon
 ## (its inner disc is the accent lightened, or "badge" when given).
 ## "reach" (world px, Lv1) is how far the barrel tip may reach from the
-## pivot: the Gun short and stubby (24, inside the rim), the others past
+## pivot: the Gun's twin barrels short and stubby (31, just past the rim:
+## its boxy receiver is most of it), the others past
 ## the level rim (RIM_OUT) by a few px, longest for the Sniper.
 ## "fit" scales single levels further (Frost L1's mount is small next to
 ## its long crystal).
 const TURRET_ART := {
-	"gun": {"files": ["gun_1", "gun_2", "gun_3"], "steel": true, "accent": Color("8a96a3"), "reach": 24.0},
+	"gun": {"files": ["gun_1", "gun_2", "gun_3"], "steel": true, "accent": Color("8a96a3"), "reach": 31.0,
+		"badge": Color("3b4655")},
 	"cannon": {"files": ["cannon_1", "cannon_2", "cannon_3"], "steel": false, "accent": Color("b8742e"),
 		"reach": 29.0},
 	"frost": {"files": ["frost_1", "frost_2", "frost_3"], "steel": false, "accent": Color("5bc8e8"),
@@ -1155,7 +1157,7 @@ func _draw() -> void:
 		_draw_tower(pair[0], pair[1], 2, _crowd_k(pair[1], towers))
 	for pair in towers:
 		if pair[1].level > 1:
-			Gfx.pips(self, pair[1].pos + Vector2(0, RIM_OUT + 4.0), pair[1].level, Balance.MAX_LEVEL, 3.0, 8.5)
+			_rim_pips(pair[1].pos, pair[1].level)
 	# Ground troops, then the planes flying over them.
 	# Within a lane the troop furthest along is drawn last, so a column
 	# reads front to back like a marching line.
@@ -1721,6 +1723,17 @@ func _draw_lives(s: Side) -> void:
 		Color.WHITE, Gfx.title_font, HORIZONTAL_ALIGNMENT_CENTER, 0)
 
 
+## Level pips set into the bottom of the tower's own level rim, along its
+## curve, so at the closest spacing they stay on this tower and never sit
+## on the rim of the tower below.
+func _rim_pips(c: Vector2, level: int) -> void:
+	for i in Balance.MAX_LEVEL:
+		var a := PI / 2.0 + (1.0 - i) * 0.47
+		var p := c + Vector2(cos(a), sin(a)) * (RIM_BAND + 0.2)
+		draw_circle(p, 4.3, Gfx.INK)
+		draw_circle(p, 2.9, Gfx.GOLD if i < level else Color(1, 1, 1, 0.22))
+
+
 ## Turret scale for a tower with a close neighbour: at the closest legal
 ## spacing the turret is drawn 0.9x, so barrels overlap neighbours less.
 func _crowd_k(t: Dictionary, towers: Array) -> float:
@@ -1843,12 +1856,15 @@ func _muzzle_reach(t: Texture2D) -> float:
 	var img := t.get_image()
 	if img.is_compressed():
 		img.decompress()
+	# Scan the middle third of each row from the top: a twin-barrelled Gun
+	# has a gap down its centre line.
 	var c := img.get_size() / 2
-	var y := 0
-	while y < c.y and img.get_pixel(c.x, y).a < 0.5 and img.get_pixel(c.x - 1, y).a < 0.5 \
-			and img.get_pixel(c.x + 1, y).a < 0.5:
-		y += 1
-	return (c.y - y - 1.0) / PAINT_PX
+	var half := img.get_width() / 6
+	for y in c.y:
+		for x in range(c.x - half, c.x + half + 1):
+			if img.get_pixel(x, y).a >= 0.5:
+				return (c.y - y - 1.0) / PAINT_PX
+	return 0.0
 
 
 ## Radius (world px) of the solid disc round a turret bitmap's centre: its
@@ -1872,17 +1888,18 @@ func _plate_radius(t: Texture2D) -> float:
 	return maxf(best, 4.0) / PAINT_PX
 
 
-## Bronze turret art recolored to cool steel (#8A96A3 body, #C9D2DC
-## highlights), keeping its shading, so Gun and Cannon differ by material.
+## Painted turret art recolored to cool steel (#5F6D80 body, #C9D2DC
+## highlights, dark enough to stand off the #8E9296 pad), keeping its
+## shading, so Gun and Cannon differ by material.
 func _steel(t: Texture2D) -> Texture2D:
 	var img := t.get_image()
 	if img.is_compressed():
 		img.decompress()
 	img.convert(Image.FORMAT_RGBA8)
-	# A touch darker and bluer than the pale stone pad, so it stands off it.
-	var dark := Color("1c222c")
-	var body := Color("7d8b9c")
-	var hi := Color("d2dbe6")
+	# Darker and bluer than the stone pad, so it stands off it.
+	var dark := Color("141a23")
+	var body := Color("5f6d80")
+	var hi := Color("c9d2dc")
 	for y in img.get_height():
 		for x in img.get_width():
 			var p := img.get_pixel(x, y)
@@ -1890,7 +1907,9 @@ func _steel(t: Texture2D) -> Texture2D:
 				continue
 			var l := clampf((p.r * 0.299 + p.g * 0.587 + p.b * 0.114 - 0.45) * 1.3 + 0.5, 0.0, 1.0)
 			var s := dark.lerp(body, l / 0.5) if l < 0.5 else body.lerp(hi, (l - 0.5) / 0.5)
-			s = p.lerp(s, 0.88)
+			# Painted brass trim (rivets, the L2/L3 copper parts) keeps some
+			# warmth, so the levels differ by more than size.
+			s = p.lerp(s, lerpf(0.88, 0.55, clampf((p.s - 0.3) / 0.3, 0.0, 1.0)))
 			s.a = p.a
 			img.set_pixel(x, y, s)
 	img.generate_mipmaps()

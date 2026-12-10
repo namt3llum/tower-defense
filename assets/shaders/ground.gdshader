@@ -7,7 +7,7 @@ shader_type canvas_item;
 uniform vec2 origin = vec2(0.0);          // World position of this rect's top-left.
 uniform vec2 world = vec2(1280.0, 720.0);
 uniform float split = 344.0;              // River center line (world y).
-uniform vec3 foe_grass : source_color = vec3(0.47, 0.62, 0.26); // Healthy, toward #7FA846.
+uniform vec3 foe_grass : source_color = vec3(0.506, 0.668, 0.284); // Renders about #7FA846: warm but healthy.
 uniform vec3 me_grass : source_color = vec3(0.31, 0.54, 0.29);
 uniform vec3 water : source_color = vec3(0.24, 0.50, 0.66);
 uniform vec3 bank : source_color = vec3(0.42, 0.36, 0.25);
@@ -18,15 +18,15 @@ uniform sampler2D water_tex : source_color, repeat_enable, filter_linear_mipmap;
 uniform float grass_tile = 300.0;         // World px per lawn tile.
 // Mean colors of the textures (after the lawn's desaturation), so each
 // half's lawn averages exactly its grass color and the paint gives detail.
-uniform vec3 grass_mean = vec3(0.602, 0.691, 0.33);
+uniform vec3 grass_mean = vec3(0.31, 0.667, 0.278);
 // Lawn calm, so towers and troops stay the most contrasty things. Tuned
-// for lawn_c s2 with its blotches taken out (tools/process_painted.py
-// deblotch; retune these and grass_mean for a new tile):
+// for lawn_j s3 (painted set 4: fine, even blades, no spots; retune these
+// and grass_mean for a new tile):
 //   lawn_contrast: share of the paint's value range kept (1 = raw paint).
 //   lawn_flat: blend toward the flat half color (0 = all paint).
 //   lawn_sat: paint saturation kept, before the tint to the half color.
-uniform float lawn_contrast = 0.6;
-uniform float lawn_flat = 0.32;
+uniform float lawn_contrast = 0.42;
+uniform float lawn_flat = 0.3;
 uniform float lawn_sat = 0.78;
 uniform vec3 water_mean = vec3(0.256, 0.721, 0.787);
 

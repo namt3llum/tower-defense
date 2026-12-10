@@ -6,21 +6,24 @@ with FLUX.1 schnell for this game, see CREDITS.md). It stays out of the
 repo; this script reads it and writes only the processed assets.
 
     python3 -I tools/process_painted.py RAW_DIR [OUT_DIR] [CUT_CACHE]
-        --raw2 RAW2_DIR [--only NAME,NAME] [--grass FILE] [--grass-calm K]
+        --raw2 RAW2_DIR --raw3 RAW3_DIR --raw4 RAW4_DIR
+        [--only NAME,NAME] [--grass FILE] [--grass-calm K]
 
 RAW_DIR is the first painted set (td_painted: troops, keep, decor, water);
 RAW2_DIR the second (td_painted2: turrets with real barrels, the tower
-base, calmer lawn and dirt). A pick written "v2:NAME" comes from RAW2_DIR,
-a bare NAME from RAW_DIR. Both sets use the same SUBJECT_sSEED names, so
-v2 cut-outs are cached apart (CUT_CACHE/v2).
+base, dirt); RAW3_DIR the third (td_painted3: the twin-barrelled Gun);
+RAW4_DIR the fourth (td_painted4: clean lawns, no stones or spots). A pick
+written "v2:NAME" / "v3:NAME" / "v4:NAME" comes from that set, a bare NAME
+from RAW_DIR. The sets reuse SUBJECT_sSEED names, so each set's cut-outs
+are cached apart (CUT_CACHE/v2, CUT_CACHE/v3).
 
 OUT_DIR defaults to assets/sprites next to this script, CUT_CACHE (rembg
 cut-outs, slow to make) to /tmp/painted_cut. --only remakes just the named
 outputs (e.g. hq,troop_brute,ground_grass). --grass takes the lawn from any
 square image instead of the raw set's pick (a calmer lawn can be dropped in
 without renaming it), and --grass-calm sets how much of its contrast is
-kept (default 0.72); --grass-deblotch 0 keeps its paint as is (by default
-its blotches are masked out and refilled with grass). The game shader flattens the lawn further; its knobs
+kept (default 0.72); --grass-deblotch 1 masks out blotches and refills
+them with grass (needed for set 2's pebbly lawn_c; off for set 4's lawn). The game shader flattens the lawn further; its knobs
 are lawn_contrast / lawn_flat in assets/shaders/ground.gdshader.
 
 Steps:
@@ -68,9 +71,12 @@ UNITS = {
 # TURRET_ART reach). Picks: one mount style per type (all seeds compared by
 # mount/reach ratio: a bigger mount reads better small); the art carries
 # the level:
-#   Gun (steel, recoloured in game): s6 at every level, the same dark
-#     round mount: one barrel, then a barrel with a glowing breech, then
-#     the heavy ribbed ring (mount/reach .55 / .56 / .70).
+#   Gun (steel, recoloured in game; set 3): twin short thick barrels on
+#     a boxy receiver, so it never reads as the one-stick Sniper. L1 s2,
+#     L2 s2 (same receiver, copper barrels and an ammo drum behind), L3 s2
+#     (the receiver grows twin side pods: six barrels). Painted pointing
+#     up, face 0. Seeds 1 and 4 have splayed V barrels or side wings, s3 L2
+#     a plate too big for its barrels, s3/s5 L3 point at the camera.
 #   Cannon (bronze): s3 at every level: a stubby mortar, then a long
 #     barrel, then the long barrel in gold brackets. Thick barrels.
 #   Frost (silver + ice): s6 at every level, a dark slate plate: one
@@ -87,7 +93,7 @@ TURRET_REACH = 34.0
 # type reads by material (Frost: silver + ice only).
 SILVER = {"frost_1", "frost_2", "frost_3"}
 TURRETS = {
-    "gun_1": ("v2:gun_l1_s6", "auto"), "gun_2": ("v2:gun_l2_s6", "auto"), "gun_3": ("v2:gun_l3_s6", "auto"),
+    "gun_1": ("v3:gun_l1_s2", 0), "gun_2": ("v3:gun_l2_s2", 0), "gun_3": ("v3:gun_l3_s2", 0),
     "cannon_1": ("v2:cannon_l1_s3", "auto"), "cannon_2": ("v2:cannon_l2_s3", "auto"),
     "cannon_3": ("v2:cannon_l3_s3", "auto"),
     "frost_1": ("v2:frost_l1_s6", "auto"), "frost_2": ("v2:frost_l2_s6", "auto"),
@@ -107,19 +113,18 @@ DECOR = {
     "bush": ("bush_s3", 104), "rock_a": ("rock_s3", 70), "rock_b": ("rock_s2", 100),
     "rock_c": ("rock_s4", 82),
 }
-# Lawn and path from set 2: lawn_c s2 is the calmest lawn (a flat field
-# with faint pebble shapes the shader all but flattens); lawn_a s4 and the
-# old tex_grass s2 (big leaves, clovers) were busier at 1x. dirt_b s2 is
-# the most even dirt.
+# Lawn from set 4: lawn_j s3, fine even blades with no stones or spots
+# (set 2's lawn_c had baked pebbles; lawn_j s1 and lawn_i s4 are close
+# seconds, lawn_g/h are too coarse or too yellow). Path from set 2: dirt_b
+# s2 is the most even dirt.
 TEXTURES = {
-    "ground_grass": ("v2:lawn_c_s2", 512),
+    "ground_grass": ("v4:lawn_j_s3", 512),
     "ground_dirt": ("v2:dirt_b_s2", 512),
     "ground_water": ("tex_water_s2", 256),
 }
-# lawn_c s2 has baked pebbles that read as polka dots at 1x: they are
-# masked out and filled with grass (deblotch). A lawn that is calm by
-# itself (--grass FILE) can skip it with --grass-deblotch 0.
-LAWN_DEBLOTCH = 1
+# deblotch masks a lawn's baked pebbles and stains and fills them with
+# grass: set 2's lawn_c needed it, set 4's lawn_j is clean, so it is off.
+LAWN_DEBLOTCH = 0
 TEAM_ITEMS = {"troop_runner", "troop_knight", "troop_medic", "troop_brute", "troop_swarm", "hq"}
 # Per-item team tuning (see to_foe / to_you). "min_sat": only pixels with
 # more color than this change, so steel stays steel. "val"/"sat": how much
@@ -508,6 +513,8 @@ def main():
     ap.add_argument("out", nargs="?")
     ap.add_argument("cache", nargs="?", default="/tmp/painted_cut")
     ap.add_argument("--raw2", default="/root/painted2/td_painted2", help="second painted set (v2: picks)")
+    ap.add_argument("--raw3", default="/root/painted3/td_painted3", help="third painted set (v3: picks, the Gun)")
+    ap.add_argument("--raw4", default="/root/painted4/td_painted4", help="fourth painted set (v4: picks, the lawn)")
     ap.add_argument("--only", default="", help="comma list of outputs to remake")
     ap.add_argument("--grass", default=None, help="lawn image to use instead of the raw pick")
     ap.add_argument("--grass-calm", type=float, default=None, help="lawn contrast kept (0..1)")
@@ -515,7 +522,7 @@ def main():
                     help="1: take the lawn's blotches / low-frequency layer out (see deblotch), 0: keep the paint")
     args = ap.parse_args()
     raw, cache = args.raw, args.cache
-    RAW["v1"], RAW["v2"] = raw, args.raw2
+    RAW["v1"], RAW["v2"], RAW["v3"], RAW["v4"] = raw, args.raw2, args.raw3, args.raw4
     here = os.path.dirname(os.path.abspath(__file__))
     out = args.out or os.path.join(here, "..", "assets", "sprites")
     only = set(filter(None, args.only.split(",")))
