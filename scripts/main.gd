@@ -74,7 +74,7 @@ const TURRET_ART := {
 ## each level is drawn a step bigger (the art itself grows too).
 const TURRET_PLATE := 19.0
 const CARD_TURRET := 52.0   ## Build card: turret length (tip to mount back) at k = 1.
-const LEVEL_STEP := [1.0, 1.06, 1.12]
+const LEVEL_STEP := [1.0, 1.08, 1.16]
 const LEVEL_RIM := [Color("8a93a1"), Color("c58b4a"), Color("f2c94c")]
 ## Painted decor is bright: a touch of shade so it sits in the lawn.
 const DECOR_TINT := {
@@ -146,6 +146,7 @@ var hurt_time := 0.0        ## Lives number pulses red after a hit.
 ## hud=true ones live in HUD space under the top chips.
 var floaters: Array = []
 var coins: Array = []       ## Coin particles flying from the drop dial.
+var coin_pulse := 0.0       ## Seconds left of the gold icon's 1.15x pulse as a coin lands.
 const COINS_MAX := 5
 const COIN_FLIGHT := 0.35   ## Seconds per coin, dial to gold chip.
 var drop_punch := 0.0
@@ -612,8 +613,11 @@ func _juice(delta: float) -> void:
 		else:
 			f.ttl -= delta
 	floaters = floaters.filter(func(f): return f.ttl > 0.0)
+	coin_pulse = maxf(0.0, coin_pulse - delta)
 	for c in coins:
 		c.t += delta
+		if c.t >= c.delay + COIN_FLIGHT:
+			coin_pulse = 0.1
 	coins = coins.filter(func(c): return c.t < c.delay + COIN_FLIGHT)
 	for e in fx:
 		e.t += delta
@@ -1157,11 +1161,12 @@ func _draw() -> void:
 	# pips last, so no barrel hides them.
 	for pair in towers:
 		_draw_tower(pair[0], pair[1], 1)
+	_clip_pads(towers)
 	for pair in towers:
 		_draw_tower(pair[0], pair[1], 2, _crowd_k(pair[1], towers))
 	for pair in towers:
 		if pair[1].level > 1:
-			_rim_pips(pair[1].pos, pair[1].level, pair[1].aim)
+			_rim_pips(pair[1].pos, pair[1].level, pair[1].aim, _pad_k(pair[1]))
 	# Ground troops, then the planes flying over them.
 	# Within a lane the troop furthest along is drawn last, so a column
 	# reads front to back like a marching line.
@@ -1222,7 +1227,24 @@ func _draw_lane(s: Side) -> void:
 		draw_colored_polygon(poly, Color(Color("3a4f1e"), 0.14))
 	for poly in Geometry2D.offset_polyline(s.lane.points, half + 5.0, Geometry2D.JOIN_MITER, Geometry2D.END_SQUARE):
 		draw_colored_polygon(_offset(poly, Vector2(0, 3)), Color(0, 0, 0, 0.16))
-	_lane_layers(s, [[half + 3.0, Color("6e4521")], [half + 1.0, Color("86592f")]])
+	if not path_fx.has(s.id):
+		path_fx[s.id] = _make_path_fx(s)
+	_draw_dirt(s)
+	_draw_spawn(s)
+
+
+## The road itself (its dark edge, the painted dirt and the stones on
+## it), all opaque. With `clip`, only the part inside that rect: drawn
+## again over a tower pad beside the road, so no pad or team ring ever
+## sits on the dirt (see _clip_pads).
+func _draw_dirt(s: Side, clip := Rect2()) -> void:
+	var half := Balance.PATH_WIDTH / 2.0
+	for layer in [[half + 3.0, Color("6e4521")], [half + 1.0, Color("86592f")]]:
+		for r in _lane_rects(s, layer[0]):
+			if clip.has_area():
+				r = r.intersection(clip)
+			if r.has_area():
+				draw_rect(r, layer[1])
 	# The painted dirt, world-anchored so the pieces join without seams.
 	# Drawn in 1px steps from dark at the edge to full in the middle (every
 	# step opaque, so overlaps at the bends never double up): a soft dip.
@@ -1231,15 +1253,57 @@ func _draw_lane(s: Side) -> void:
 		var f := i / 6.0
 		var shade := lerpf(0.66, 1.0, 1.0 - pow(1.0 - f, 2.0))
 		for r in _lane_rects(s, half - i):
-			draw_texture_rect_region(dirt_tex, r, Rect2(r.position * k, r.size * k),
-				Color(shade * 1.02, shade, shade * 0.97))
-	if not path_fx.has(s.id):
-		path_fx[s.id] = _make_path_fx(s)
+			if clip.has_area():
+				r = r.intersection(clip)
+			if r.has_area():
+				draw_texture_rect_region(dirt_tex, r, Rect2(r.position * k, r.size * k),
+					Color(shade * 1.02, shade, shade * 0.97))
 	# A few small stones along the inner edges.
 	for st in path_fx[s.id].stones:
+		if clip.has_area() and not clip.grow(4.0).has_point(st.pos):
+			continue
 		_spr(self, tex[st.tex], st.pos + Vector2(0.8, 1.2), st.angle, st.scale, Color(0, 0, 0, 0.18))
 		_spr(self, tex[st.tex], st.pos, st.angle, st.scale, Color(0.92, 0.86, 0.78))
-	_draw_spawn(s)
+
+
+## Placement keeps a tower's centre Balance.TOWER_RADIUS from the road's
+## edge, but its drawn pad, rim and team glow are wider. Drawing only: a
+## tower beside the road draws its pad a step smaller (down to
+## PAD_MIN_K of full size), and whatever still reaches the road is then
+## covered by the road again (its dark edge becomes the pad's cut line).
+const PAD_MIN_K := 0.84
+const PAD_GLOW := RIM_OUT + 6.5     ## Outer radius of the pad's team glow.
+
+
+## Distance from `p` to the drawn road's outer edge (either lane; 0 on it).
+func _road_gap(p: Vector2) -> float:
+	var best := INF
+	for s in sim.sides:
+		for r in _lane_rects(s, Balance.PATH_WIDTH / 2.0 + 3.0):
+			best = minf(best, p.distance_to(p.clamp(r.position, r.end)))
+	return best
+
+
+func _pad_k(t: Dictionary) -> float:
+	if not clip_pads:
+		return 1.0
+	return clampf(_road_gap(t.pos) / (RIM_OUT + 1.5), PAD_MIN_K, 1.0)
+
+
+var clip_pads := true        ## Off only for art line-ups that stand towers on the road.
+
+
+func _clip_pads(towers: Array) -> void:
+	if not clip_pads:
+		return
+	for pair in towers:
+		var t: Dictionary = pair[1]
+		var rr: float = PAD_GLOW * _pad_k(t)
+		if _road_gap(t.pos) >= rr:
+			continue
+		var box := Rect2(t.pos - Vector2(rr, rr), Vector2(rr, rr) * 2.0)
+		for s in sim.sides:
+			_draw_dirt(s, box)
 
 
 ## Purely visual ground detail on top of the painted lawn: worn, trodden
@@ -1304,6 +1368,84 @@ func _make_scatter(s: Side) -> Array:
 		out.append({"kind": "pebble", "pos": p, "angle": rng.randf_range(-0.3, 0.3),
 			"tex": ["rock_a", "rock_c"][rng.randi() % 2], "scale": rng.randf_range(0.11, 0.15),
 			"color": Color(0.9, 0.9, 0.86)})
+	out.append_array(_make_props(s, rng, out))
+	return out
+
+
+## Small painted props (a low bush, a pair of pebbles, a sapling) so the
+## lawns inside the path loops are not bare. Visual only, and only where
+## no tower can stand anyway: in the ring round a map's decor (inside its
+## blocking radius plus Balance.TOWER_RADIUS) or in the lawn strip beside
+## the road (closer than Balance.TOWER_RADIUS to its edge). Never on the
+## road, near a base or a gate, or in the HUD band.
+func _make_props(s: Side, rng: RandomNumberGenerator, taken: Array) -> Array:
+	var out := []
+	var field: Rect2 = s.field.grow(-16.0)
+	var half := Balance.PATH_WIDTH / 2.0
+	var spots := []
+	for d in s.decor:
+		# Just out from under the decor's crown, inside its blocking ring.
+		var r0: float = maxf(d.radius + 2.0, DECOR_PX[d.kind] * 0.42)
+		var r1: float = maxf(r0 + 1.0, d.radius + Balance.TOWER_RADIUS - 3.0)
+		var a0 := rng.randf() * TAU
+		for i in 3:
+			var a := a0 + i * TAU / 3.0 + rng.randf_range(-0.5, 0.5)
+			spots.append([d.pos + Vector2.RIGHT.rotated(a) * rng.randf_range(r0, r1), "near"])
+	for i in 24:
+		var seg := rng.randi_range(0, s.lane.points.size() - 2)
+		var a: Vector2 = s.lane.points[seg]
+		var b: Vector2 = s.lane.points[seg + 1]
+		var q := a.lerp(b, rng.randf_range(0.2, 0.8))
+		var side := -1.0 if rng.randf() < 0.5 else 1.0
+		spots.append([q + (b - a).normalized().orthogonal() * side * rng.randf_range(half + 7.0, half + 11.0),
+			"edge"])
+	var n_edge := 0
+	for sp in spots:
+		var p: Vector2 = sp[0]
+		if not field.has_point(p) or p.distance_to(s.base_pos()) < 70.0 \
+				or p.distance_to(s.lane.points[0]) < 60.0:
+			continue
+		# Off every road (props stay on the lawn), and somewhere no tower can
+		# be built: by the road, or inside a decor's blocking ring.
+		var lane_d := INF
+		for o in sim.sides:
+			lane_d = minf(lane_d, o.lane.distance_to(p))
+		if lane_d < half + 7.0:
+			continue
+		var blocked := lane_d < half + Balance.TOWER_RADIUS
+		for d in s.decor:
+			if p.distance_to(d.pos) < d.radius + Balance.TOWER_RADIUS:
+				blocked = true
+		if not blocked:
+			continue
+		var clear := true
+		for o in taken + out:
+			if p.distance_to(o.pos) < (34.0 if o.kind == "prop" else 22.0):
+				clear = false
+		if not clear:
+			continue
+		if sp[1] == "edge":
+			if n_edge >= 4:
+				continue
+			n_edge += 1
+		# Edge props stay small (inside the 16px strip); by the decor a
+		# sapling or a bigger bush may stand.
+		var pick := rng.randi() % 3
+		if sp[1] == "edge":
+			pick = rng.randi() % 2
+		match pick:
+			0:
+				out.append({"kind": "prop", "pos": p, "tex": "bush", "angle": rng.randf_range(-0.5, 0.5),
+					"scale": rng.randf_range(0.14, 0.17) if sp[1] == "edge" else rng.randf_range(0.19, 0.23),
+					"color": DECOR_TINT.bush})
+			1:
+				for k in 2:
+					out.append({"kind": "prop", "pos": p + Vector2(k * 7.0 - 3.5, k * 3.0 - 1.5),
+						"tex": ["rock_a", "rock_c"][(k + rng.randi()) % 2], "angle": rng.randf_range(-0.4, 0.4),
+						"scale": rng.randf_range(0.13, 0.16) * (1.0 - k * 0.25), "color": Color(0.9, 0.9, 0.86)})
+			2:
+				out.append({"kind": "prop", "pos": p, "tex": "tree_small", "angle": rng.randf_range(-0.4, 0.4),
+					"scale": rng.randf_range(0.36, 0.42), "color": DECOR_TINT.tree_small})
 	return out
 
 
@@ -1776,11 +1918,11 @@ func _draw_lives(s: Side) -> void:
 ## on the rim of the tower below.
 ## Level pips set into the rim along its bottom curve; while the barrel
 ## points down (60-120 degrees) they move to the top curve, off the barrel.
-func _rim_pips(c: Vector2, level: int, aim: Vector2) -> void:
+func _rim_pips(c: Vector2, level: int, aim: Vector2, k := 1.0) -> void:
 	var down := aim.angle() > deg_to_rad(60.0) and aim.angle() < deg_to_rad(120.0)
 	for i in Balance.MAX_LEVEL:
 		var a := (-PI / 2.0 + (i - 1.0) * 0.47) if down else (PI / 2.0 + (1.0 - i) * 0.47)
-		var p := c + Vector2(cos(a), sin(a)) * (RIM_BAND + 0.2)
+		var p := c + Vector2(cos(a), sin(a)) * (RIM_BAND + 0.2) * k
 		draw_circle(p, 4.3, Gfx.INK)
 		draw_circle(p, 2.9, Gfx.GOLD if i < level else Color(1, 1, 1, 0.22))
 
@@ -1805,7 +1947,7 @@ func _draw_tower(s: Side, t: Dictionary, part: int, tk := 1.0) -> void:
 	# Recoil: the turret kicks back a touch right after firing.
 	var spec_cd: float = spec.cooldown
 	var recoil := clampf((t.cooldown - spec_cd + 0.12) / 0.12, 0.0, 1.0)
-	_tower_art(self, t.pos, t.type, 1.0, s == me, t.aim.angle() + PI / 2.0,
+	_tower_art(self, t.pos, t.type, _pad_k(t) if part == 1 else 1.0, s == me, t.aim.angle() + PI / 2.0,
 		recoil, 1.0, t == selected_tower, 1.0, false, t.level, false, part, tk)
 
 
@@ -2086,7 +2228,7 @@ func _ensure_vis(s: Side, t: Dictionary) -> void:
 	var n: int = lane_count.get(s.id, 0)
 	lane_count[s.id] = n + 1
 	var j := 1.0 if n % 2 == 0 else -1.0
-	var spread := 6.0
+	var spread := 7.0
 	var fwd := 0.0
 	var v := -1
 	if t.type == "swarm":
@@ -2134,6 +2276,17 @@ func _plan_ground(hidden: Dictionary) -> void:
 				t.vis.gk = lerpf(0.64, 1.0, clampf((gap - 0.45 * d) / (0.35 * d), 0.0, 1.0))
 			var along := (s.lane.position_at(t.dist + 10.0) - s.lane.position_at(t.dist - 10.0)).normalized()
 			t.vis.gpos = t.pos + along.orthogonal() * t.vis.j + along * t.vis.fwd
+			if prev != null:
+				# Hard on the heels of the token ahead: step a little wider
+				# (to 8.5px) and up to 4px back, so the two discs part.
+				# Never more than ~9.5px from the real position.
+				var need: float = 1.7 * maxf(TROOP_ART[t.type].disc, TROOP_ART[prev.type].disc) * boost \
+					* t.vis.gk - prev.vis.gpos.distance_to(t.vis.gpos)
+				if need > 0.0:
+					var side := signf(t.vis.j) if t.vis.j != 0.0 else 1.0
+					if signf(prev.vis.j) == side:
+						side = -side
+					t.vis.gpos = t.pos + along.orthogonal() * side * 8.5 - along * minf(need, 4.0)
 			var r: float = TROOP_ART[t.type].disc
 			var host = null
 			for i in range(shown.size() - 1, maxi(-1, shown.size() - 9), -1):
@@ -2187,6 +2340,7 @@ func _plan_swarms(hidden: Dictionary) -> void:
 				continue
 			t.vis.dpos = t.pos
 			t.vis.lead = false
+			t.vis.disc = false
 			t.vis.taper = 0
 			t.vis.over = false
 			if hidden.has(t):
@@ -2208,6 +2362,9 @@ func _plan_swarms(hidden: Dictionary) -> void:
 			prev = g.front
 			g.taper = rank >= 4
 			var m: Array = g.m
+			# One team disc per V, under its front plane, whether or not
+			# the V still flies together.
+			m[0].vis.disc = true
 			for t in m:
 				t.vis.grouped = g.together
 			var c := 0.0
@@ -2358,7 +2515,7 @@ func _draw_troop(s: Side, t: Dictionary) -> void:
 		fade *= 0.8
 	if plane and t.vis.get("over", false):
 		fade *= 0.75
-	if plane and (t.vis.get("lead", false) or not t.vis.get("grouped", false)):
+	if plane and t.vis.get("disc", true):
 		# A small team disc on the ground under the lead plane (or a lone
 		# one), so a Swarm's team reads like every other troop's ring.
 		var dr: float = 9.0 * boost * t.vis.k
@@ -2443,11 +2600,13 @@ func _draw_effects() -> void:
 					Gfx.text(self, at, txt, 18, Color(Color("ffd84a"), a), Gfx.title_font,
 						HORIZONTAL_ALIGNMENT_CENTER, 5)
 				else:
-					at.x -= Gfx.width(txt, 15, Gfx.title_font) / 2.0
-					draw_string_outline(Gfx.title_font, at, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 4,
-						Color(Color("1b2a1a"), a))
-					draw_string(Gfx.title_font, at, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15,
-						Color(Color("8fe36b"), a))
+					# Pale green on a solid dark rim (16px, about 2.5px each
+					# side), so it never reads olive on the lawn.
+					at.x -= Gfx.width(txt, 16, Gfx.title_font) / 2.0
+					draw_string_outline(Gfx.title_font, at, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 5,
+						Color(Color("0f1a0d"), a))
+					draw_string(Gfx.title_font, at, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 16,
+						Color(Color("b8f59a"), a))
 			"hit_base":
 				draw_arc(e.pos, 36 + (1.0 - k) * 30, 0, TAU, 40, Color(Gfx.BAD, k), 5, true)
 			"heal":
@@ -2614,9 +2773,10 @@ func _draw_top_bar() -> void:
 	Gfx.panel(hud, r, chip, 8, Gfx.YOU)
 	if punch > 0.0:
 		Gfx.rounded(hud, r.grow(2.0 * punch), Color(Gfx.GOLD, 0.25 * punch), 10)
-	Gfx.coin(hud, Vector2(x + 20, cy - 1), 11.0 * (1.0 + punch * 0.2))
+	var landed := sin(clampf(coin_pulse / 0.1, 0.0, 1.0) * PI) * 0.15
 	gold_chip = r
 	_draw_coins()
+	Gfx.coin(hud, Vector2(x + 20, cy - 1), 11.0 * (1.0 + maxf(punch * 0.2, landed)))
 	hud.draw_set_transform(Vector2(x + 38, cy), 0.0, Vector2.ONE * (1.0 + punch * 0.12))
 	Gfx.text(hud, Vector2(0, Gfx.baseline(-1, 26, Gfx.title_font)), gold_txt, 26,
 		Gfx.GOLD, Gfx.title_font)
@@ -2629,26 +2789,26 @@ func _draw_top_bar() -> void:
 	_income_chip(Vector2(x, y), foe.income, Gfx.FOE, true)
 
 
-## Payout: at most five coins, each 0.35s on one shallow arc from the dial
-## into the gold chip's coin icon, inside the HUD band. They ease out, grow
-## to the icon's size and land exactly on its centre, then fade over the
-## last 80ms, so none ever parks beside the chip or shows through it. Drawn
-## over the chip and its icon but under the gold number, which stays
-## readable as they pass.
+## Payout: at most five coins, each 0.35s on one arc from the dial into
+## the gold chip's coin icon. The arc dips under the chip (its control
+## point is below the icon), so the coins pass beneath the gold number,
+## never over its digits, and rise into the icon from below. Each shrinks
+## from 10px to 6px as it goes and fades over its last 120ms on the
+## icon's centre; the icon pulses 1.15x for 100ms as each lands.
 func _draw_coins() -> void:
 	if screen != "":
 		return
 	var from := Vector2(ui_size.x / 2.0, 28)
 	var to := gold_chip.position + Vector2(20, gold_chip.size.y / 2.0 - 1.0)
-	var mid := Vector2((from.x + to.x) / 2.0, 0.0)
+	var mid := Vector2(to.x + 4.0, gold_chip.end.y + 32.0)
 	for c in coins:
 		if c.t < c.delay:
 			continue
 		var left: float = c.delay + COIN_FLIGHT - c.t
-		var u: float = clampf((c.t - c.delay) / (COIN_FLIGHT - 0.08), 0.0, 1.0)
+		var u: float = clampf((c.t - c.delay) / (COIN_FLIGHT - 0.04), 0.0, 1.0)
 		var k := 1.0 - (1.0 - u) * (1.0 - u)
 		var p := from.lerp(mid, k).lerp(mid.lerp(to, k), k)
-		Gfx.coin(hud, p, lerpf(8.0, 11.0, k), clampf(left / 0.08, 0.0, 1.0))
+		Gfx.coin(hud, p, lerpf(10.0, 6.0, k), clampf(left / 0.12, 0.0, 1.0))
 
 
 ## Chips return their far edge so the next one can sit beside them.
@@ -2909,9 +3069,10 @@ func _paint_steel(b: Button, st: Dictionary, lift := 0.0, outline_col := Color(0
 	var top := CARD_TOP
 	var edge := CARD_LIP
 	if dim:
-		face = Color("2c3a4c")
-		top = Color("33435a")
-		edge = Color("1f2937")
+		# Can't afford: a dark #222838 slate, well below the lit card.
+		face = Color("222838")
+		top = Color("282f42")
+		edge = Color("171b26")
 	Gfx.rounded(b, r, Color("10151f"), 8)
 	var inner := r.grow(-1.0)
 	Gfx.rounded(b, inner, edge, 7)
@@ -2919,8 +3080,11 @@ func _paint_steel(b: Button, st: Dictionary, lift := 0.0, outline_col := Color(0
 	Gfx.rounded(b, f, face, 7)
 	Gfx.rounded(b, Rect2(f.position, Vector2(f.size.x, f.size.y * 0.5)), top, 7)
 	b.draw_rect(Rect2(f.position.x, f.position.y + f.size.y * 0.5 - 7.0, f.size.x, 7.0), face.lerp(top, 0.5))
-	b.draw_line(f.position + Vector2(6, 1), Vector2(f.end.x - 6, f.position.y + 1),
-		Color(1, 1, 1, 0.16 if not dim else 0.08), 1.0)
+	if dim:
+		b.draw_line(f.position + Vector2(6, 1), Vector2(f.end.x - 6, f.position.y + 1), Color(1, 1, 1, 0.06), 1.0)
+	else:
+		# A lit 2px #6E8BB0 top bevel: an affordable card reads raised.
+		b.draw_line(f.position + Vector2(5, 1.5), Vector2(f.end.x - 5, f.position.y + 1.5), Color("6e8bb0"), 2.0)
 	if st.hover and not st.down:
 		Gfx.rounded(b, f.grow(-1), Color(1, 1, 1, 0.07), 6)
 	var content := r
@@ -2960,14 +3124,14 @@ func _paint_tower_button(b: Button, st: Dictionary, type: String) -> void:
 		inner = inner.lerp(Color(inner.get_luminance(), inner.get_luminance(), inner.get_luminance()), 0.5)
 	b.draw_circle(icon_c, 18.5, inner)
 	b.draw_arc(icon_c, 21.0, 0, TAU, 36, TOWER_OUTLINE, 2.0, true)
-	_tower_art(b, icon_c, type, 0.8, true, 0.0, 0.0, 1.0 if afford else 0.75, false, 1.0,
+	_tower_art(b, icon_c, type, 0.8, true, 0.0, 0.0, 1.0 if afford else 0.7, false, 1.0,
 		not afford, 1, true)
 	var tx := r.position.x + 48
 	var name: String = Balance.TOWERS[type].name
 	var size := Gfx.fit_size(name, r.end.x - 7 - tx, 15, 14)
 	Gfx.text(b, Vector2(tx, r.position.y + 24), name, size, Color.WHITE if afford else Color("9fb0c4"),
 		null, HORIZONTAL_ALIGNMENT_LEFT, 4 if afford else 0)
-	_cost(b, Vector2(tx, r.position.y + 42), cost, afford)
+	_cost(b, Vector2(tx, r.position.y + 42), cost, afford, r.end.x - 4 - tx)
 	if not afford:
 		_progress(b, bar, float(me.gold) / cost, Color("bfe6ff"))
 
@@ -2989,10 +3153,10 @@ func _paint_troop_button(b: Button, st: Dictionary, type: String) -> void:
 	var size := Gfx.fit_size(spec.name, r.end.x - 6 - tx, 15, 14)
 	Gfx.text(b, Vector2(tx, r.position.y + 23), spec.name, size,
 		Color.WHITE if afford else Color("9fb3c8"), null, HORIZONTAL_ALIGNMENT_LEFT, 4 if afford else 0)
-	_cost(b, Vector2(tx, r.position.y + 42), spec.cost, afford)
 	# Income chip: how much this troop adds to every future drop.
 	var chip_txt := "+%d" % spec.income
 	var cw := Gfx.width(chip_txt, 14, Gfx.title_font) + 9.0
+	_cost(b, Vector2(tx, r.position.y + 42), spec.cost, afford, r.end.x - cw - 9 - tx)
 	var chip := Rect2(r.end.x - cw - 5, r.position.y + 32, cw, 20)
 	Gfx.rounded(b, chip, Gfx.GO.darkened(0.2 if afford else 0.45), 10)
 	Gfx.text(b, Vector2(chip.get_center().x, Gfx.baseline(chip.get_center().y, 15, Gfx.title_font)),
@@ -3004,13 +3168,15 @@ func _paint_troop_button(b: Button, st: Dictionary, type: String) -> void:
 
 ## Coin and price. An unaffordable price sits in a neutral dark pill in
 ## soft red, so it reads on any card.
-func _cost(ci: CanvasItem, at: Vector2, cost: int, afford: bool) -> void:
+## `max_w` (from `at`): a long price shrinks to fit, down to 14px.
+func _cost(ci: CanvasItem, at: Vector2, cost: int, afford: bool, max_w := INF) -> void:
 	var txt := str(cost)
+	var fs := Gfx.fit_size(txt, max_w - 22.0, 18, 14, Gfx.title_font)
 	if not afford:
-		var w := 17.0 + Gfx.width(txt, 18, Gfx.title_font) + 5.0
+		var w := 17.0 + Gfx.width(txt, fs, Gfx.title_font) + 5.0
 		Gfx.rounded(ci, Rect2(at.x - 2, at.y - 10, w + 1, 20), Color("2a3245"), 10)
 	Gfx.coin(ci, at + Vector2(7, 0), 7.0)
-	Gfx.text(ci, Vector2(at.x + 17, Gfx.baseline(at.y, 18, Gfx.title_font)), txt, 18,
+	Gfx.text(ci, Vector2(at.x + 17, Gfx.baseline(at.y, fs, Gfx.title_font)), txt, fs,
 		Color.WHITE if afford else Color("ff7a7a"), Gfx.title_font, HORIZONTAL_ALIGNMENT_LEFT,
 		4 if afford else 0)
 
@@ -3647,15 +3813,13 @@ func _draw_over(p: Control) -> void:
 		if i % 2 == 0:
 			Gfx.rounded(p, rr, Gfx.SLATE_HI, 8)
 		var cy := rr.get_center().y
-		# Your wins get a filled pill; the AI's are only tinted text in its
-		# color, so nothing reads as "you lost" on a Victory or as a form error.
+		# The higher number sits in a pill of its side's color, the same
+		# shape for you and the AI (#D9454A), white text in both.
 		var ai_col := Color.WHITE
 		if (won or lost) and k >= 1.0 and row[0] in ["Kills", "Gold earned"]:
-			if won:
-				var pr := Rect2(col_you - 40, cy - 14, 80, 28)
-				Gfx.rounded(p, pr, Color(Gfx.YOU.darkened(0.15), 0.85), 14)
-			else:
-				ai_col = Color("ff8a93")
+			var pc := col_you if won else col_ai
+			var pr := Rect2(pc - 40, cy - 14, 80, 28)
+			Gfx.rounded(p, pr, Color(Gfx.YOU.darkened(0.15), 0.85) if won else Color(Color("d9454a"), 0.85), 14)
 		Gfx.text(p, Vector2(76, Gfx.baseline(cy, 18)), row[0], 18, Gfx.TEXT, null,
 			HORIZONTAL_ALIGNMENT_LEFT, 0)
 		Gfx.text(p, Vector2(col_you, Gfx.baseline(cy, 24, Gfx.title_font)), str(roundi(a * k)), 24,

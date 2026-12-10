@@ -76,7 +76,7 @@ UNITS = {
 # the level:
 #   Gun (steel, recoloured in game; set 3): twin short thick barrels on
 #     a boxy receiver, so it never reads as the one-stick Sniper. L1 s2,
-#     L2 s2 (same receiver, copper barrels and an ammo drum behind), L3 s2
+#     L2 s2 (same receiver, copper barrels, plus a big side drum: COMPOSE), L3 s2
 #     (the receiver grows twin side pods: six barrels). Painted pointing
 #     up, face 0. Seeds 1 and 4 have splayed V barrels or side wings, s3 L2
 #     a plate too big for its barrels, s3/s5 L3 point at the camera.
@@ -87,12 +87,14 @@ UNITS = {
 #     on a glowing ring (painted pointing up; its side crystal fools
 #     "auto", so face 0).
 #   Sniper (gunmetal dome, long barrel; set 5): s3 at L1 and L2, a raised
-#     lit dome with one rifle barrel, then the same dome with a side scope
-#     and brass-edged armour plates; L3 s1, the dome with twin railgun rails
-#     and glowing cyan coils. Painted pointing down: "axis" finds the barrel
-#     (see barrel_axis), the barrel is lengthened past the dome (STRETCH)
-#     and the steel lifted (LIFT). Seeds 2/6 are diagonal or carry a side
-#     stub, s4/s5 are drawn in perspective (a cone, not a dome).
+#     lit dome with one light-steel rifle barrel (BARREL_TONE), then the
+#     same dome with a side scope and wide brass-edged armour plates past
+#     it (stretched less, so the plates are big: a wider silhouette); L3
+#     s1, the dome with twin railgun rails, their coils turned from cyan to
+#     amber (REHUE: cyan is Frost's). Painted pointing down: "axis" finds
+#     the barrel (see barrel_axis), the barrel is lengthened past the dome
+#     (STRETCH) and the steel lifted (LIFT). Seeds 2/6 are diagonal or
+#     carry a side stub, s4/s5 are drawn in perspective (a cone, not a dome).
 # Seeds 1 and 4 are mostly painted diagonal: "auto" turns them, but a
 # rear stock or side part can be farther than the muzzle, so check.
 TURRET_REACH = 34.0
@@ -164,15 +166,36 @@ TEAM_TUNE = {
 # the barrel, so a dark barrel still reads over the dark path.
 RIM_LIGHT = {"sniper_1", "sniper_2", "sniper_3"}
 # Turrets whose barrel is lengthened (see stretch_barrel): the target
-# mount radius / reach, so the Sniper is the long gun at every level. Not
+# mount radius / reach, so the Sniper is the long gun at every level. L2
+# less (0.45): its armour plates reach past the dome, so a shorter
+# stretch keeps it about 15% bigger in area than L1 in game. Not
 # L3: its twin rails splay in a V and already reach far (0.34); stretching
 # rows would lengthen one rail more than the other.
-STRETCH = {"sniper_1": 0.33, "sniper_2": 0.32}
+STRETCH = {"sniper_1": 0.33, "sniper_2": 0.45}
 # Turrets that pivot on the centre of their body, not its deepest point
 # (see mount): the v5 Sniper domes.
 BODY_CENTRE = {"sniper_1", "sniper_2", "sniper_3"}
 # Turrets whose dark steel is lifted (gain, gamma; see lift).
 LIFT = {"sniper_1": (1.06, 0.94), "sniper_2": (1.06, 0.94), "sniper_3": (1.06, 0.94)}
+# Turrets built from more than one painting, so each level grows its
+# silhouette (not only its rim colour): output -> parts pasted over the
+# raw cut-out (and over the original, which fills the cut's holes) before
+# processing. A part: (pick, box in that raw image, centre in this raw
+# image, scale). Gun L2: set 3's twin copper barrels on their receiver,
+# plus the big ribbed ammo drum from set 5's gun_l2_s3 (its right-hand
+# drum) hung on the right past the plate, so L1 (bare receiver), L2
+# (receiver + drum) and L3 (receiver + twin side pods) step up in shape.
+COMPOSE = {
+    "gun_2": [("v5:gun_l2_s3", (832, 382, 950, 606), (815, 590), 1.5)],
+}
+# Turrets whose barrel is recoloured to light steel (#9AA4B0 mids, #D6DEE6
+# highlights; see barrel_tone) and given a wider muzzle brake, so a thin
+# barrel reads over the grey pad and the dark path: Sniper L1.
+BARREL_TONE = {"sniper_1"}
+# Turrets whose cyan glow is turned to another hue (degrees; see rehue), so
+# no two types share an accent: Sniper L3's railgun coils go amber
+# (#FF9A3C), leaving cyan to Frost.
+REHUE = {"sniper_3": 30.0}
 # Decor saturation, so bronze towers stand out from bushes and rocks.
 DECOR_SAT = {"bush": 0.85}
 
@@ -492,8 +515,93 @@ def lift(im, gain, gamma):
     return out
 
 
-def turret(raw, face, orig, rim=False, stretch=None, body=False):
+def compose(name, raw, orig, cache):
+    """Paste COMPOSE parts over a turret's raw cut-out and its original."""
+    raw, orig = raw.copy(), orig.copy()
+    for pick, box, (cx, cy), sc in COMPOSE.get(name, []):
+        part = cut(None, cache, pick).crop(box)
+        rgb = original(None, pick).crop(box)
+        if sc != 1.0:
+            size = (round(part.width * sc), round(part.height * sc))
+            part, rgb = part.resize(size, Image.LANCZOS), rgb.resize(size, Image.LANCZOS)
+        at = (int(cx - part.width / 2), int(cy - part.height / 2))
+        raw.alpha_composite(part, at)
+        # The original has no alpha: only the part's solid pixels go in.
+        orig.paste(rgb, at, part.getchannel("A").point(lambda v: 255 if v > 128 else 0))
+    return raw, orig
+
+
+def barrel_tone(im, dark=(27, 34, 48), mid=(154, 164, 176), hi=(214, 222, 230), brake=4):
+    """Repaint the barrel (the art points up, centred on its mount) as a
+    light steel rod: #9AA4B0 body, a #D6DEE6 highlight down its lit
+    (left) side, its right side shaded and a #1B2230 edge each side, from
+    the muzzle down over the dome to the breech; the muzzle (its top
+    tenth) is then widened by `brake` texels each side, a brake block."""
+    cx, cy, r_in = mount(im)
+    a = np.asarray(im).astype(np.float32)
+    solid = a[..., 3] > 128
+    count = solid.sum(1)
+    edge = int(cy)
+    while edge > 0 and count[edge] > r_in * 0.55:
+        edge -= 1
+    top = int(np.nonzero(solid.any(1))[0][0])
+    if edge - top < 6:
+        return im
+    # The barrel's columns, from its thin middle.
+    mid_row = (top + edge) // 2
+    cols = np.nonzero(solid[mid_row - 2:mid_row + 3].all(0))[0]
+    x0, x1 = int(cols[0]), int(cols[-1]) + 1
+    bottom = int(cy - r_in * 0.35)
+    d, m, h = (np.array(c, np.float32) for c in (dark, mid, hi))
+    width = x1 - x0
+    for i, x in enumerate(range(x0, x1)):
+        u = (i + 0.5) / width
+        if i == 0 or i == width - 1:
+            col = d
+        elif u < 0.4:
+            col = h
+        elif u < 0.75:
+            col = m
+        else:
+            col = m * 0.72 + d * 0.28
+        rows = slice(top, bottom)
+        sel = solid[rows, x]
+        a[rows, x, :3] = np.where(sel[:, None], col, a[rows, x, :3])
+    out = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8), "RGBA")
+    n = max(4, int((edge - top) * 0.1))
+    cols = np.nonzero(solid[top:top + n].any(0))[0]
+    m0, m1 = int(cols[0]), int(cols[-1]) + 1
+    block = out.crop((m0, top, m1, top + n)).resize((m1 - m0 + brake * 2, n), Image.BICUBIC)
+    out.alpha_composite(block, (m0 - brake, top))
+    return out
+
+
+def rehue(im, hue, lo=165.0, hi=215.0):
+    """Turn the cyan glow (hues lo..hi with colour in them) to `hue`: the
+    lit parts (value over about 0.5) become a clean, brighter amber; the
+    dark teal steel round them goes neutral gunmetal, not brown."""
+    al = im.getchannel("A")
+    hsv = np.asarray(im.convert("RGB").convert("HSV")).astype(np.float32)
+    h, s, v = hsv[..., 0] * 360.0 / 255.0, hsv[..., 1] / 255.0, hsv[..., 2] / 255.0
+    w = np.clip(1.0 - np.maximum(0.0, np.maximum(lo - h, h - hi)) / 15.0, 0, 1) * np.clip((s - 0.12) / 0.15, 0, 1)
+    lit = np.clip((v - 0.42) / 0.2, 0, 1)
+    out = hsv.copy()
+    out[..., 0] = np.where(w > 0, hue * 255.0 / 360.0, hsv[..., 0])
+    # Lit: saturation at least 0.75 and a brighter value. Dark: grey steel.
+    sat_lit = np.maximum(hsv[..., 1], 255.0 * 0.75)
+    sat_dark = hsv[..., 1] * 0.2
+    out[..., 1] = sat_lit * lit + sat_dark * (1 - lit)
+    out[..., 2] = np.clip(hsv[..., 2] * (1.0 + 0.25 * lit), 0, 255)
+    src = np.asarray(im.convert("RGB")).astype(np.float32)
+    dst = np.asarray(Image.fromarray(out.astype(np.uint8), "HSV").convert("RGB")).astype(np.float32)
+    res = Image.fromarray((src + (dst - src) * w[..., None]).astype(np.uint8), "RGB").convert("RGBA")
+    res.putalpha(al)
+    return res
+
+
+def turret(raw, face, orig, rim=False, stretch=None, body=False, tone=False):
     mount.body = body
+    turret.tone = tone
     try:
         return _turret(raw, face, orig, rim, stretch)
     finally:
@@ -532,6 +640,8 @@ def _turret(raw, face, orig, rim, stretch):
     big = Image.new("RGBA", (out.width + pad * 2, out.height + pad * 2), (0, 0, 0, 0))
     big.paste(out, (pad, pad))
     big = punch(big, 1.12, 1.08, 1.12)
+    if turret.tone:
+        big = barrel_tone(big)
     if rim:
         big = rim_light(big, r_in * scale)
     out = outline(big, 2.2)
@@ -694,10 +804,13 @@ def main():
                 report[-1] += "  foe: own painting %s" % foe_units[name][0]
     for name, (src, face) in TURRETS.items():
         if want(name):
-            img, reach = turret(cut(raw, cache, src), face, original(raw, src), name in RIM_LIGHT,
-                                STRETCH.get(name), name in BODY_CENTRE)
+            craw, corig = compose(name, cut(raw, cache, src), original(raw, src), cache)
+            img, reach = turret(craw, face, corig, name in RIM_LIGHT,
+                                STRETCH.get(name), name in BODY_CENTRE, name in BARREL_TONE)
             if name in LIFT:
                 img = lift(img, *LIFT[name])
+            if name in REHUE:
+                img = rehue(img, REHUE[name])
             if name in SILVER:
                 img = silver(img)
             save(img, name, False)
