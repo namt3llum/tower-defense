@@ -80,8 +80,11 @@ UNITS = {
 #     (the receiver grows twin side pods: six barrels). Painted pointing
 #     up, face 0. Seeds 1 and 4 have splayed V barrels or side wings, s3 L2
 #     a plate too big for its barrels, s3/s5 L3 point at the camera.
-#   Cannon (bronze): s3 at every level: a stubby mortar, then a long
-#     barrel, then the long barrel in gold brackets. Thick barrels.
+#   Cannon (bronze): s3: a stubby bright mortar (L1); L2 is the same L1
+#     painting with its barrel lengthened (STRETCH) and two brass hoops
+#     (BANDS), drawn a step bigger in game (TURRET_ART fit), since set 2's
+#     own L2 paintings are darker and thinner than L1; L3 the long barrel
+#     in gold brackets. Thick barrels.
 #   Frost (silver + ice): s6 at every level, a dark slate plate: one
 #     crystal, then two crystals in a V, then a big crystal plus a second
 #     on a glowing ring (painted pointing up; its side crystal fools
@@ -103,7 +106,7 @@ TURRET_REACH = 34.0
 SILVER = {"frost_1", "frost_2", "frost_3"}
 TURRETS = {
     "gun_1": ("v3:gun_l1_s2", 0), "gun_2": ("v3:gun_l2_s2", 0), "gun_3": ("v3:gun_l3_s2", 0),
-    "cannon_1": ("v2:cannon_l1_s3", "auto"), "cannon_2": ("v2:cannon_l2_s3", "auto"),
+    "cannon_1": ("v2:cannon_l1_s3", "auto"), "cannon_2": ("v2:cannon_l1_s3", "auto"),
     "cannon_3": ("v2:cannon_l3_s3", "auto"),
     "frost_1": ("v2:frost_l1_s6", "auto"), "frost_2": ("v2:frost_l2_s6", "auto"),
     "frost_3": ("v2:frost_l3_s6", 0),
@@ -171,7 +174,7 @@ RIM_LIGHT = {"sniper_1", "sniper_2", "sniper_3"}
 # stretch keeps it about 15% bigger in area than L1 in game. Not
 # L3: its twin rails splay in a V and already reach far (0.34); stretching
 # rows would lengthen one rail more than the other.
-STRETCH = {"sniper_1": 0.33, "sniper_2": 0.45}
+STRETCH = {"sniper_1": 0.33, "sniper_2": 0.45, "cannon_2": 0.56}
 # Turrets that pivot on the centre of their body, not its deepest point
 # (see mount): the v5 Sniper domes.
 BODY_CENTRE = {"sniper_1", "sniper_2", "sniper_3"}
@@ -193,9 +196,18 @@ COMPOSE = {
 # barrel reads over the grey pad and the dark path: Sniper L1.
 BARREL_TONE = {"sniper_1"}
 # Turrets whose cyan glow is turned to another hue (degrees; see rehue), so
-# no two types share an accent: Sniper L3's railgun coils go amber
-# (#FF9A3C), leaving cyan to Frost.
-REHUE = {"sniper_3": 30.0}
+# no two types share an accent: Sniper L3's railgun coils go a bright
+# amber (#FFB040, value 0.95), leaving cyan to Frost.
+REHUE = {"sniper_3": 38.0}
+# Turrets whose COMPOSE parts stay brass in game: NAME_trim.png holds just
+# those parts, repainted brass (see brass_trim); the game lays it over the
+# turret after the Gun's steel recolour. Gun L2: the ammo drum, #C79A3E with
+# #F0C96A ribs, so L2 differs from L1 by colour as well as shape.
+BRASS_TRIM = {"gun_2"}
+# Turrets given two brass reinforcing hoops round the barrel (see bands):
+# Cannon L2, which is L1's bright bronze mortar with its barrel lengthened
+# (STRETCH), so L2 reads as L1 grown: bigger, longer, banded.
+BANDS = {"cannon_2"}
 # Decor saturation, so bronze towers stand out from bushes and rocks.
 DECOR_SAT = {"bush": 0.85}
 
@@ -515,12 +527,18 @@ def lift(im, gain, gamma):
     return out
 
 
-def compose(name, raw, orig, cache):
-    """Paste COMPOSE parts over a turret's raw cut-out and its original."""
+def compose(name, raw, orig, cache, marker=False):
+    """Paste COMPOSE parts over a turret's raw cut-out and its original.
+    With `marker`, the parts are pasted solid magenta (to find them in the
+    processed sprite, see brass_trim)."""
     raw, orig = raw.copy(), orig.copy()
     for pick, box, (cx, cy), sc in COMPOSE.get(name, []):
         part = cut(None, cache, pick).crop(box)
         rgb = original(None, pick).crop(box)
+        if marker:
+            mag = Image.new("RGB", part.size, (255, 0, 255))
+            rgb = mag
+            part = Image.merge("RGBA", (*mag.split(), part.getchannel("A")))
         if sc != 1.0:
             size = (round(part.width * sc), round(part.height * sc))
             part, rgb = part.resize(size, Image.LANCZOS), rgb.resize(size, Image.LANCZOS)
@@ -529,6 +547,27 @@ def compose(name, raw, orig, cache):
         # The original has no alpha: only the part's solid pixels go in.
         orig.paste(rgb, at, part.getchannel("A").point(lambda v: 255 if v > 128 else 0))
     return raw, orig
+
+
+def brass_trim(img, marked, dark=(70, 44, 14), mid=(199, 154, 62), hi=(240, 201, 106)):
+    """The COMPOSE parts of a processed turret (found where the magenta
+    `marked` run differs), repainted brass by their value: #C79A3E body,
+    #F0C96A lit ribs, a dark brown in the grooves. Everything else is
+    clear. The game lays this over the turret after its steel recolour,
+    so the part keeps its brass (the Gun L2 ammo drum)."""
+    a = np.asarray(img).astype(np.float32)
+    b = np.asarray(marked).astype(np.float32)
+    m = (b[..., 0] - b[..., 1] > 120) & (b[..., 2] - b[..., 1] > 120)
+    m = ndimage.binary_opening(m, iterations=1)
+    v = a[..., :3].max(-1) / 255.0
+    lo, hi_v = np.percentile(v[m], 5), np.percentile(v[m], 95)
+    t = np.clip((v - lo) / max(hi_v - lo, 1e-3), 0, 1)[..., None]
+    d, md, h = (np.array(c, np.float32) for c in (dark, mid, hi))
+    col = np.where(t < 0.5, d + (md - d) * (t / 0.5), md + (h - md) * ((t - 0.5) / 0.5))
+    out = np.zeros_like(a)
+    out[..., :3] = col
+    out[..., 3] = np.where(m, a[..., 3], 0)
+    return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8), "RGBA")
 
 
 def barrel_tone(im, dark=(27, 34, 48), mid=(154, 164, 176), hi=(214, 222, 230), brake=4):
@@ -576,6 +615,44 @@ def barrel_tone(im, dark=(27, 34, 48), mid=(154, 164, 176), hi=(214, 222, 230), 
     return out
 
 
+def bands(im, at=(0.52, 0.9), dark=(48, 24, 8), mid=(206, 126, 34), hi=(255, 204, 96), grow=2):
+    """Two reinforcing hoops round the barrel (the art points up, centred
+    on its mount): at each fraction of the barrel's length from the muzzle,
+    a 5-texel brass band (#CE7E22 body, #FFCC60 lit left side, shaded
+    right, like a cylinder) with a dark edge above and below, `grow` texels wider than the barrel each side."""
+    cx, cy, r_in = mount(im)
+    a = np.asarray(im).astype(np.float32)
+    solid = a[..., 3] > 128
+    count = solid.sum(1)
+    top = int(np.nonzero(solid.any(1))[0][0])
+    # The barrel ends where the rows grow past 1.4x its width (the plate).
+    w0 = np.median(count[top + 6:top + 20])
+    edge = top + 6
+    while edge < cy and count[edge] <= w0 * 1.4:
+        edge += 1
+    if edge - top < 12:
+        return im
+    d, m, h = (np.array(c, np.float32) for c in (dark, mid, hi))
+    for f in at:
+        y = int(top + (edge - top) * f)
+        cols = np.nonzero(solid[y])[0]
+        x0, x1 = int(cols[0]) - grow, int(cols[-1]) + 1 + grow
+        for dy in range(-3, 4):
+            for i, x in enumerate(range(x0, x1)):
+                u = (i + 0.5) / (x1 - x0)
+                if abs(dy) == 3 or i == 0 or i == x1 - x0 - 1:
+                    col = d
+                else:
+                    # Lit up-left: bright at u 0.3, down to shade at the right.
+                    lit = np.clip(1.0 - abs(u - 0.3) / 0.45, 0.0, 1.0)
+                    col = m * (0.72 + 0.28 * lit) + (h - m) * lit
+                    if dy == -2:
+                        col = col * 1.08
+                a[y + dy, x, :3] = col
+                a[y + dy, x, 3] = 255.0
+    return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8), "RGBA")
+
+
 def rehue(im, hue, lo=165.0, hi=215.0):
     """Turn the cyan glow (hues lo..hi with colour in them) to `hue`: the
     lit parts (value over about 0.5) become a clean, brighter amber; the
@@ -591,7 +668,8 @@ def rehue(im, hue, lo=165.0, hi=215.0):
     sat_lit = np.maximum(hsv[..., 1], 255.0 * 0.75)
     sat_dark = hsv[..., 1] * 0.2
     out[..., 1] = sat_lit * lit + sat_dark * (1 - lit)
-    out[..., 2] = np.clip(hsv[..., 2] * (1.0 + 0.25 * lit), 0, 255)
+    # Lit: lifted toward value 0.95 (a bright #FFB040 amber, not copper).
+    out[..., 2] = np.clip(np.maximum(hsv[..., 2] * (1.0 + 0.25 * lit), 255.0 * 0.95 * lit ** 0.7), 0, 255)
     src = np.asarray(im.convert("RGB")).astype(np.float32)
     dst = np.asarray(Image.fromarray(out.astype(np.uint8), "HSV").convert("RGB")).astype(np.float32)
     res = Image.fromarray((src + (dst - src) * w[..., None]).astype(np.uint8), "RGB").convert("RGBA")
@@ -811,9 +889,16 @@ def main():
                 img = lift(img, *LIFT[name])
             if name in REHUE:
                 img = rehue(img, REHUE[name])
+            if name in BANDS:
+                img = bands(img)
             if name in SILVER:
                 img = silver(img)
             save(img, name, False)
+            if name in BRASS_TRIM:
+                mraw, morig = compose(name, cut(raw, cache, src), original(raw, src), cache, True)
+                marked, _ = turret(mraw, face, morig, name in RIM_LIGHT,
+                                   STRETCH.get(name), name in BODY_CENTRE, name in BARREL_TONE)
+                brass_trim(img, marked).save(os.path.join(out, name + "_trim.png"), optimize=True)
             report[-1] += "  reach %.1f  %s" % (reach, turret.info)
     for name, (src, world) in ROUND.items():
         if not want(name):

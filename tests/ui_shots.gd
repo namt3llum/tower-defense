@@ -22,6 +22,9 @@ func _initialize() -> void:
 	seed(7)
 	main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
+	# The tablet set stands for a touch device (no keyboard hints).
+	if tag.begins_with("tablet"):
+		main.set_touch_input(true)
 
 
 func _run(seconds: float) -> void:
@@ -35,6 +38,9 @@ func _run(seconds: float) -> void:
 
 func _process(delta: float) -> bool:
 	frame += 1
+	# (The X server's pointer may count as a mouse: keep the tablet on touch.)
+	if tag.begins_with("tablet") and not main.touch_input:
+		main.set_touch_input(true)
 	match frame:
 		6:
 			_shot("01_menu")

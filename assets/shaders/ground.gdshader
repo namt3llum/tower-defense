@@ -13,6 +13,7 @@ uniform vec3 water : source_color = vec3(0.24, 0.50, 0.66);
 uniform vec3 bank : source_color = vec3(0.42, 0.36, 0.25);
 uniform vec3 wet_bank : source_color = vec3(0.184, 0.369, 0.165); // #2F5E2A
 uniform float desaturate = 0.0;
+uniform vec3 tint = vec3(1.0);            // Multiplied in last (the defeat grade; COLOR here drops the node's modulate).
 uniform sampler2D grass_tex : source_color, repeat_enable, filter_linear_mipmap;
 uniform sampler2D water_tex : source_color, repeat_enable, filter_linear_mipmap;
 uniform float grass_tile = 300.0;         // World px per lawn tile.
@@ -73,6 +74,8 @@ void fragment() {
 	// Broad light and shade patches (120-200px), the light ones warmer.
 	float lp = smoothstep(0.36, 0.64, noise(p / 170.0 + vec2(5.3, 1.7)));
 	col *= mix(vec3(0.94, 0.94, 0.96), vec3(1.06, 1.07, 0.98), lp);
+	// A faint 6% mid-scale value noise (about 40px) breaks the flat fill.
+	col *= 0.97 + 0.06 * noise(p / 38.0 + vec2(11.3, 2.9));
 
 	// River between the halves, with muddy banks and a soft shadow.
 	float d = abs(p.y - split);
@@ -110,6 +113,6 @@ void fragment() {
 	col *= mix(1.0, 0.82, smoothstep(40.0, 320.0, outside));
 
 	float g = dot(col, vec3(0.299, 0.587, 0.114));
-	col = mix(col, vec3(g), desaturate);
+	col = mix(col, vec3(g), desaturate) * tint;
 	COLOR = vec4(col, 1.0);
 }
