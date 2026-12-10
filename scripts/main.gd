@@ -250,7 +250,10 @@ func _ready() -> void:
 	# too, with touch emulated from the mouse).
 	touch_input = OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios")
 	if not touch_input and OS.has_feature("web"):
-		touch_input = JavaScriptBridge.eval("window.matchMedia('(pointer: coarse)').matches", true) == true
+		# Ask for a number: a JS boolean can come back as an int, and
+		# comparing int == bool is a script error that aborts _ready.
+		var coarse: Variant = JavaScriptBridge.eval("window.matchMedia('(pointer: coarse)').matches ? 1 : 0", true)
+		touch_input = typeof(coarse) in [TYPE_INT, TYPE_FLOAT, TYPE_BOOL] and int(coarse) == 1
 	_load_settings()
 	_load_assets()
 	_build_ground()
