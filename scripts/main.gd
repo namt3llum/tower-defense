@@ -58,7 +58,8 @@ const TOWER_OUTLINE := Color("1b2230")
 ## the level rim (RIM_OUT) by a few px, longest for the Sniper.
 ## "fit" scales single levels further (Frost L1's mount is small next to
 ## its long crystal; Cannon L2 is L1's mortar with a longer barrel, so it
-## is drawn bigger to keep its body past L1's, and L3 a touch over it).
+## is drawn bigger to keep its body past L1's, and L3 a touch over it;
+## Sniper L1's wide banded dome a touch smaller, so L2's plates step up).
 const TURRET_ART := {
 	"gun": {"files": ["gun_1", "gun_2", "gun_3"], "steel": true, "accent": Color("8a96a3"), "reach": 31.0,
 		"badge": Color("3b4655")},
@@ -67,7 +68,7 @@ const TURRET_ART := {
 	"frost": {"files": ["frost_1", "frost_2", "frost_3"], "steel": false, "accent": Color("5bc8e8"),
 		"reach": 31.0, "badge": Color("2c7194"), "fit": [1.1, 1.0, 1.0]},
 	"sniper": {"files": ["sniper_1", "sniper_2", "sniper_3"], "steel": false, "accent": Color("6b7b4a"),
-		"reach": 33.0},
+		"reach": 33.0, "fit": [0.92, 1.0, 1.0]},
 }
 ## Every turret is fitted the same way, whatever its bitmap: the barrel tip
 ## at most "reach" from the pivot, and the mount (outline included) at most
@@ -172,6 +173,7 @@ var hint_seen_step := -1
 var hint_quiet := 0.0       ## Seconds the hint stays held back (another message is up).
 var hint_fade := 1.0
 var hover_msg_at := -10.0   ## When the build preview last showed its own label.
+var preview_at := -10.0     ## When the build preview (ghost tower or no-entry mark) last showed.
 var music_slider: HSlider
 var sfx_slider: HSlider
 
@@ -743,7 +745,10 @@ func _update_hints(delta: float) -> void:
 	# One message at a time: while a toast, a touch preview or the build
 	# preview's own label ("Need 55 more gold") is up, the hint fades out
 	# and waits, and comes back 1.5s after the other message clears.
-	if toast_time > 0.0 or pending_spot != null or anim - hover_msg_at < 0.15:
+	# "Tap one of your towers" also waits while a build preview is up: it
+	# would contradict the action on screen.
+	if toast_time > 0.0 or pending_spot != null or anim - hover_msg_at < 0.15 \
+			or (hint_step == 2 and anim - preview_at < 0.15):
 		hint_quiet = 1.5
 	else:
 		hint_quiet = maxf(0.0, hint_quiet - delta)
@@ -757,7 +762,7 @@ func _update_hints(delta: float) -> void:
 func _hint_alpha() -> float:
 	if hints_done or paused or sim.winner >= 0 or hint_seen_step != hint_step:
 		return 0.0
-	if selected_tower != null:
+	if selected_tower != null or (hint_step == 2 and anim - preview_at < 0.15):
 		return 0.0
 	var t := fmod(hint_age, HINT_CYCLE)
 	if t > HINT_SHOW:
@@ -1194,9 +1199,10 @@ func _draw() -> void:
 		fits[pair[1]] = _pad_fit(pair[1])
 		_draw_tower(pair[0], pair[1], 1, 1.0, fits[pair[1]])
 	for pair in towers:
-		# A pad shrunk beside the road carries a turret a touch smaller.
-		var pk: float = lerpf(0.88, 1.0, clampf((fits[pair[1]].k - 0.6) / 0.35, 0.0, 1.0))
-		_draw_tower(pair[0], pair[1], 2, _crowd_k(pair[1], towers) * pk)
+		# A pad shrunk or moved beside the road carries its turret with it:
+		# on the pad's centre, scaled with the pad, so it never overhangs.
+		var f: Dictionary = fits[pair[1]]
+		_draw_tower(pair[0], pair[1], 2, _crowd_k(pair[1], towers) * f.kr, f)
 	for pair in towers:
 		if pair[1].level > 1:
 			var f: Dictionary = fits[pair[1]]
@@ -1301,15 +1307,20 @@ func _draw_dirt(s: Side, clip := Rect2()) -> void:
 
 ## Placement keeps a tower's centre Balance.TOWER_RADIUS from the road's
 ## edge, but its drawn pad, rim and team ring are wider. Drawing only: a
-## tower beside the road draws its pad as a whole, smaller circle that
-## never touches the road: the pad's centre moves up to PAD_SHIFT px away
-## from the road (the turret stays on the tower's real position) and the
-## pad shrinks until its team ring clears the road's dark edge by 1 px.
-## The faint outer glow and the drop shadow are held inside that gap too.
-## Two close towers also draw their pads a little smaller (at least 0.9x)
-## and each team ring has a dark outer line, so neighbours never fuse.
+## tower beside the road draws its whole pad (and its turret, see _draw)
+## moved up to PAD_SHIFT px away from the road, pushed off every close
+## road piece at once (so in an inner corner it slides out of the bend),
+## then shrinks it until its team ring clears the road's dark edge by
+## 1 px, but never below PAD_MIN: two same towers side by side keep the
+## same base. Where even that is short, the ring sits on the road's dark
+## edge (at most a few px, under a contact shadow, see _tower_art): it
+## reads as standing on the verge. The faint outer glow and the drop
+## shadow are held inside the gap. Two close towers also draw their pads
+## a little smaller (at least 0.9x) and each team ring has a dark outer
+## line, so neighbours never fuse.
 const PAD_EDGE := RIM_OUT + 3.8     ## Outer radius of the pad's solid team ring.
-const PAD_SHIFT := 5.0
+const PAD_SHIFT := 8.0
+const PAD_MIN := 0.82
 const PAD_GLOW := RIM_OUT + 6.5     ## Outer radius of the pad's faint team glow.
 
 
@@ -1331,29 +1342,51 @@ func _road_gap(p: Vector2) -> float:
 	return p.distance_to(_road_near(p))
 
 
-## How a tower's pad is drawn: {"c": its centre, "k": its scale, "room":
-## how far its glow and shadow may reach from c, "away": the unit
-## direction away from a close road (zero when none)}.
+## How a tower's pad is drawn: {"c": its centre, "k": its scale, "kr": the
+## part of k due to the road (its turret shrinks with it), "room": how far
+## its glow and shadow may reach from c, "away": the unit direction away
+## from a close road (zero when none), "touch": true when the ring rests
+## on the road's dark edge}.
 func _pad_fit(t: Dictionary) -> Dictionary:
-	var fit := {"c": t.pos, "k": 1.0, "room": INF, "away": Vector2.ZERO}
+	var fit := {"c": t.pos, "k": 1.0, "kr": 1.0, "room": INF, "away": Vector2.ZERO, "touch": false}
 	if not clip_pads:
 		return fit
 	var near := _road_near(t.pos)
 	var g: float = t.pos.distance_to(near)
 	if g < PAD_GLOW + 6.0 and g > 0.01:
-		var away: Vector2 = (t.pos - near) / g
-		fit.away = away
+		fit.away = (t.pos - near) / g
 		if g < PAD_EDGE + 1.0:
-			fit.c = t.pos + away * minf(PAD_SHIFT, PAD_EDGE + 1.0 - g)
-			g = _road_gap(fit.c)
+			# Push off every road piece closer than the full ring's gap,
+			# a few small steps, never more than PAD_SHIFT from the tower.
+			var c: Vector2 = t.pos
+			for i in 8:
+				var push := Vector2.ZERO
+				for s in sim.sides:
+					for r in _lane_rects(s, Balance.PATH_WIDTH / 2.0 + 3.0):
+						var q := c.clamp(r.position, r.end)
+						var d := c.distance_to(q)
+						if d > 0.01 and d < PAD_EDGE + 1.0:
+							push += (c - q) / d * (PAD_EDGE + 1.0 - d)
+				if push == Vector2.ZERO:
+					break
+				c = t.pos + (c + push * 0.5 - t.pos).limit_length(PAD_SHIFT)
+			fit.c = c
+			g = _road_gap(c)
+			var a2: Vector2 = c - _road_near(c)
+			if a2.length() > 0.01:
+				fit.away = a2.normalized()
 		fit.room = g - 0.5
-		fit.k = clampf((g - 1.0) / PAD_EDGE, 0.5, 1.0)
+		fit.kr = clampf((g - 1.0) / PAD_EDGE, PAD_MIN, 1.0)
+		fit.k = fit.kr
+		fit.touch = PAD_EDGE * fit.k > g - 0.5
+		fit.room = maxf(fit.room, PAD_EDGE * fit.k)
 	for s in sim.sides:
 		for o in s.towers:
 			if o != t:
 				var d: float = t.pos.distance_to(o.pos)
 				if d < PAD_EDGE * 2.0 + 2.0:
 					fit.k = minf(fit.k, maxf(0.9, (d / 2.0 + 2.5) / PAD_EDGE))
+	fit.k = maxf(fit.k, PAD_MIN)
 	return fit
 
 
@@ -1370,7 +1403,7 @@ func _draw_scatter(s: Side) -> void:
 	if not scatter.has(s.id):
 		scatter[s.id] = _make_scatter(s)
 	for d in scatter[s.id]:
-		if d.kind in ["patch", "tuft", "flowers", "stones"]:
+		if d.kind in ["stripe", "tuft", "flowers", "stones"]:
 			_draw_ground_detail(d)
 			continue
 		if d.kind == "scuff":
@@ -1431,57 +1464,72 @@ func _make_scatter(s: Side) -> Array:
 	return out
 
 
-## Low ground detail for the open lawn inside the path loops: darker grass
-## tufts, small flower patches, a few flat stones and a soft darker patch
-## of longer grass. Purely visual and flat (no shadow to speak of), at low
-## contrast, drawn under everything: towers build right over them and
-## troops walk over them, so they may sit on buildable lawn. Never on the
-## road or its trodden edge, near a base or on the map's decor.
+## Low ground detail for the open lawn inside the path loops: painted
+## grass tufts (filled blades, darker green at the root to yellow-green at
+## the tip), a few small flower clusters, flat stones and light mown
+## stripes. Purely visual and flat (only a faint shadow), at low contrast,
+## drawn under everything: towers build right over them and troops walk
+## over them, so they may sit on buildable lawn. Never on the road or its
+## trodden edge, near a base or on the map's decor.
 func _make_ground_detail(s: Side, taken: Array) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = sim.map_index * 53 + s.id * 11 + 5
 	var out := []
 	var field: Rect2 = s.field.grow(-18.0)
 	var half := Balance.PATH_WIDTH / 2.0
-	var kinds := ["tuft", "flowers", "tuft", "stones", "patch", "flowers", "tuft"]
+	var kinds := ["tuft", "stripe", "flowers", "tuft", "stones", "tuft", "stripe", "tuft"]
 	var flower_cols := [Color("f4efe0"), Color("f2d65c"), Color("e9b7d0"), Color("c9b8f0")]
+	var lane_gap := func(p: Vector2) -> float:
+		var d := INF
+		for o in sim.sides:
+			d = minf(d, o.lane.distance_to(p))
+		return d
 	for tries in 1500:
 		if out.size() >= 30:
 			break
 		var p := Vector2(rng.randf_range(field.position.x, field.end.x), rng.randf_range(field.position.y, field.end.y))
-		var lane_d := INF
-		for o in sim.sides:
-			lane_d = minf(lane_d, o.lane.distance_to(p))
-		if lane_d < half + 20.0 or p.distance_to(s.base_pos()) < 64.0 or p.distance_to(s.lane.points[0]) < 50.0:
+		if lane_gap.call(p) < half + 20.0 or p.distance_to(s.base_pos()) < 64.0 \
+				or p.distance_to(s.lane.points[0]) < 50.0:
 			continue
+		var kind: String = kinds[out.size() % kinds.size()]
+		# A mown stripe is long: both its ends stay off the road too.
+		var ang := rng.randf_range(-0.12, 0.12)
+		var ends := [p, p + Vector2(32, 0).rotated(ang), p - Vector2(32, 0).rotated(ang)]
 		var clear := true
+		if kind == "stripe":
+			for e in ends:
+				if lane_gap.call(e) < half + 16.0 or not field.has_point(e):
+					clear = false
 		for d in s.decor:
-			if p.distance_to(d.pos) < d.radius + 12.0:
+			if p.distance_to(d.pos) < d.radius + (40.0 if kind == "stripe" else 12.0):
 				clear = false
 		for o in taken:
 			if p.distance_to(o.pos) < 30.0:
 				clear = false
 		for o in out:
-			if p.distance_to(o.pos) < 50.0:
+			if p.distance_to(o.pos) < (70.0 if kind == "stripe" or o.kind == "stripe" else 50.0):
 				clear = false
 		if not clear:
 			continue
-		var kind: String = kinds[out.size() % kinds.size()]
 		var it := {"kind": kind, "pos": p}
 		match kind:
 			"tuft":
+				# 6-9 tapered blades fanning up from one root, 10-14 px.
 				var blades := []
-				for k in rng.randi_range(7, 11):
-					var b := p + Vector2(rng.randf_range(-7.0, 7.0), rng.randf_range(-2.5, 2.5))
-					var a := rng.randf_range(-0.6, 0.6)
-					blades.append([b, b + Vector2(sin(a), -cos(a)) * rng.randf_range(4.0, 7.5)])
+				var n := rng.randi_range(6, 9)
+				for k in n:
+					var b := p + Vector2(rng.randf_range(-4.5, 4.5), rng.randf_range(-1.0, 1.5))
+					var a := lerpf(-0.75, 0.75, (k + rng.randf_range(0.0, 1.0)) / n)
+					var tip := b + Vector2(sin(a), -cos(a)) * rng.randf_range(6.5, 11.0)
+					blades.append([b, tip, rng.randf_range(1.8, 2.6), rng.randf() < 0.35])
 				it.blades = blades
 			"flowers":
+				# 3-5 small flowers: round petals and a warm centre.
 				var dots := []
 				var col: Color = flower_cols[rng.randi() % flower_cols.size()]
-				for k in rng.randi_range(5, 9):
-					dots.append([p + Vector2(rng.randf_range(-10.0, 10.0), rng.randf_range(-7.0, 7.0)),
-						rng.randf_range(1.3, 2.0), col if rng.randf() < 0.8 else flower_cols[0]])
+				for k in rng.randi_range(3, 5):
+					dots.append([p + Vector2(rng.randf_range(-9.0, 9.0), rng.randf_range(-6.0, 6.0)),
+						rng.randf_range(2.6, 3.4), col if rng.randf() < 0.75 else flower_cols[0], rng.randf() * TAU])
 				it.dots = dots
 			"stones":
 				var st := []
@@ -1489,15 +1537,19 @@ func _make_ground_detail(s: Side, taken: Array) -> Array:
 					st.append([p + Vector2(rng.randf_range(-6.0, 6.0), rng.randf_range(-4.0, 4.0)),
 						rng.randf_range(0.07, 0.1), rng.randf_range(-0.5, 0.5), ["rock_a", "rock_c"][rng.randi() % 2]])
 				it.stones = st
-			"patch":
+			"stripe":
+				# A light mown stripe, about 60x18, rounded ends.
 				var poly := PackedVector2Array()
-				var rx := rng.randf_range(18.0, 26.0)
-				var ry := rx * rng.randf_range(0.55, 0.75)
-				var ph := rng.randf() * TAU
-				for q in 18:
-					var a := q * TAU / 18.0
-					var w := 1.0 + 0.12 * sin(a * 3.0 + ph)
-					poly.append(p + Vector2(cos(a) * rx, sin(a) * ry) * w)
+				var hl := rng.randf_range(26.0, 32.0)
+				var hw := rng.randf_range(8.0, 9.5)
+				for q in 24:
+					var t := q / 23.0
+					var aa := PI / 2.0 + t * PI
+					poly.append(p + (Vector2(-hl + hw, 0) + Vector2(cos(aa), sin(aa)) * hw).rotated(ang))
+				for q in 24:
+					var t := q / 23.0
+					var aa := -PI / 2.0 + t * PI
+					poly.append(p + (Vector2(hl - hw, 0) + Vector2(cos(aa), sin(aa)) * hw).rotated(ang))
 				it.poly = poly
 		out.append(it)
 	return out
@@ -1505,18 +1557,30 @@ func _make_ground_detail(s: Side, taken: Array) -> Array:
 
 func _draw_ground_detail(d: Dictionary) -> void:
 	match d.kind:
-		"patch":
-			draw_colored_polygon(d.poly, Color(Color("1f3d14"), 0.11))
+		"stripe":
+			draw_colored_polygon(d.poly, Color(1, 1, 1, 0.05))
 		"tuft":
+			# A faint soft shadow under the root, then each blade as a filled
+			# taper: #5E9A34 body (a few darker #4A7F2A) to a #A8D45A tip.
+			draw_set_transform(d.pos + Vector2(1.0, 1.5), 0.0, Vector2(1.0, 0.45))
+			draw_circle(Vector2.ZERO, 7.0, Color(0.08, 0.16, 0.04, 0.08), true, -1.0, true)
+			draw_set_transform(Vector2.ZERO)
 			for b in d.blades:
-				draw_line(b[0], b[1], Color(Color("23421a"), 0.5), 1.8, true)
-			for b in d.blades.slice(0, 3):
-				draw_line(b[0] + Vector2(0.8, 0), b[1] + Vector2(0.8, 0.5), Color(Color("9cc860"), 0.3), 1.0, true)
+				var root: Vector2 = b[0]
+				var tip: Vector2 = b[1]
+				var side: Vector2 = (tip - root).normalized().orthogonal() * (b[2] / 2.0)
+				var body := Color("4a7f2a") if b[3] else Color("5e9a34")
+				draw_polygon(PackedVector2Array([root - side, root + side, tip]),
+					PackedColorArray([Color(body, 0.8), Color(body, 0.8), Color(Color("a8d45a"), 0.8)]))
 		"flowers":
 			for f in d.dots:
-				draw_circle(f[0] + Vector2(0.5, 0.8), f[1] + 0.6, Color(Color("27461a"), 0.3))
-				draw_circle(f[0], f[1], Color(f[2], 0.78))
-				draw_circle(f[0], f[1] * 0.4, Color(Color("e8a93a"), 0.55))
+				var c: Vector2 = f[0]
+				var r: float = f[1]
+				draw_circle(c + Vector2(0.6, 1.0), r + 0.4, Color(Color("27461a"), 0.22), true, -1.0, true)
+				for q in 5:
+					var pc := c + Vector2.RIGHT.rotated(f[3] + q * TAU / 5.0) * r * 0.5
+					draw_circle(pc, r * 0.55, Color(f[2], 0.85), true, -1.0, true)
+				draw_circle(c, r * 0.36, Color(Color("e8a93a"), 0.9), true, -1.0, true)
 		"stones":
 			for st in d.stones:
 				_spr(self, tex[st[3]], st[0] + Vector2(0.5, 0.8), st[2], st[1], Color(0, 0, 0, 0.12))
@@ -2114,7 +2178,8 @@ func _crowd_k(t: Dictionary, towers: Array) -> float:
 
 
 ## A tower on the field: `part` 1 is the pad (and range ring), 2 the
-## turret, scaled by `tk` (see _crowd_k).
+## turret, scaled by `tk` (see _crowd_k), both on the pad's centre `fit`
+## (see _pad_fit).
 func _draw_tower(s: Side, t: Dictionary, part: int, tk := 1.0, fit := {}) -> void:
 	var spec := Balance.tower_stats(t.type, t.level)
 	if t == selected_tower and part == 1:
@@ -2126,12 +2191,16 @@ func _draw_tower(s: Side, t: Dictionary, part: int, tk := 1.0, fit := {}) -> voi
 	if part == 1:
 		if fit.is_empty():
 			fit = _pad_fit(t)
+		if fit.touch:
+			# Resting on the road's dark edge: a thin contact shadow
+			# (#2A1A10) under the ring, so it reads as standing on the verge.
+			draw_circle(fit.c, PAD_EDGE * fit.k + 1.6, Color(Color("2a1a10"), 0.6), true, -1.0, true)
 		pad_room = fit.room
 		_tower_art(self, fit.c, t.type, fit.k, s == me, t.aim.angle() + PI / 2.0,
 			recoil, 1.0, t == selected_tower, 1.0, false, t.level, false, part, tk)
 		pad_room = INF
 		return
-	_tower_art(self, t.pos, t.type, 1.0, s == me, t.aim.angle() + PI / 2.0,
+	_tower_art(self, fit.get("c", t.pos), t.type, 1.0, s == me, t.aim.angle() + PI / 2.0,
 		recoil, 1.0, t == selected_tower, 1.0, false, t.level, false, part, tk)
 
 
@@ -2225,12 +2294,15 @@ func _turret_art(ci: CanvasItem, c: Vector2, type: String, k: float, angle: floa
 	var at := c - dir * recoil * 2.5 * k
 	_spr(ci, turret, at, angle, (1.0 - recoil * 0.04) * tk, mod)
 	if glow_tips.has(key) and ci == self:
-		# Sniper L3: a soft amber glow (#FFD27A) at each rail tip.
+		# Sniper L3: an amber glow at each rail tip, a #FFD27A halo (7 px,
+		# 45%) round a 3 px pale core, pulsing +-15% every 1.2 s.
+		var pulse := 1.0 + 0.15 * sin(anim * TAU / 1.2)
 		for tp in glow_tips[key]:
 			var g: Vector2 = at + (tp as Vector2).rotated(angle) * LEVEL_STEP[lv - 1] * k
-			ci.draw_circle(g, 4.2 * k, Color(1.0, 0.69, 0.25, 0.2 * alpha))
-			ci.draw_circle(g, 2.6 * k, Color(1.0, 0.82, 0.48, 0.5 * alpha))
-			ci.draw_circle(g, 1.2 * k, Color(1.0, 0.95, 0.8, 0.9 * alpha))
+			ci.draw_circle(g, 7.0 * k, Color(1.0, 0.82, 0.48, 0.2 * alpha * pulse), true, -1.0, true)
+			ci.draw_circle(g, 5.0 * k, Color(1.0, 0.82, 0.48, 0.45 * alpha * pulse), true, -1.0, true)
+			ci.draw_circle(g, 3.0 * k, Color(1.0, 0.9, 0.62, 0.9 * alpha), true, -1.0, true)
+			ci.draw_circle(g, 1.6 * k, Color(1.0, 0.97, 0.88, alpha), true, -1.0, true)
 	if recoil > 0.55 and ci == self:
 		# 40ms muzzle flash.
 		var tip: Vector2 = c + dir * muzzle[key] * LEVEL_STEP[lv - 1] * k
@@ -2419,7 +2491,12 @@ func _troop_art(ci: CanvasItem, pos: Vector2, type: String, ours: bool, angle: f
 		if moving:
 			var tail := pos - heading * 9.0 * k
 			ci.draw_line(tail, tail - heading * 8.0 * k, Color(1, 1, 1, 0.3 * alpha), 2.5 * k, true)
-		_spr_xy(ci, t, pos + Vector2(5, 10) * k, angle + turn, sc * sx, sc * sy, Color(0, 0, 0, 0.2 * alpha))
+		# Its ground shadow, soft (a wide faint copy under a tighter one),
+		# then a thin dark outline, so a crimson plane holds on the orange path.
+		var sp := pos + Vector2(4, 8) * k
+		_spr_xy(ci, t, sp, angle + turn, sc * sx * 1.12, sc * sy * 1.12, Color(0, 0, 0, 0.14 * alpha))
+		_spr_xy(ci, t, sp, angle + turn, sc * sx, sc * sy, Color(0, 0, 0, 0.3 * alpha))
+		_unit_outline(ci, t, pos, angle + turn, sc * sx, sc * sy, alpha, 1.1)
 		_spr_xy(ci, t, pos, angle + turn, sc * sx, sc * sy, Color(mod, mod.a * alpha))
 		return
 	if card:
@@ -2449,7 +2526,20 @@ func _troop_art(ci: CanvasItem, pos: Vector2, type: String, ours: bool, angle: f
 				ci.draw_line(a, a - heading * (8.0 - absf(o) * 0.6) * k, Color(1, 1, 1, 0.6 * alpha), 2.0 * k, true)
 		# The figure's own contact shadow.
 		_spr_xy(ci, t, pos + off + Vector2(1.0, 2.0) * k, angle + turn, sc * sx, sc * sy, Color(0, 0, 0, 0.3 * alpha))
+		_spr_xy(ci, t, pos + off + Vector2(1.5, 3.0) * k, angle + turn, sc * sx * 1.06, sc * sy * 1.06,
+			Color(0, 0, 0, 0.12 * alpha))
+		_unit_outline(ci, t, pos + off, angle + turn, sc * sx, sc * sy, alpha)
 	_spr_xy(ci, t, pos + off, angle + turn, sc * sx, sc * sy, Color(mod, mod.a * alpha))
+
+
+## A thin dark outline (#1A1410, `w` px: 1.5, a touch less round the
+## small, thin-winged planes) round a unit on the field: its sprite drawn
+## dark eight times, offset round a circle, under the sprite.
+func _unit_outline(ci: CanvasItem, t: Texture2D, pos: Vector2, angle: float, sx: float, sy: float,
+		alpha: float, w := 1.5) -> void:
+	var col := Color(0.102, 0.078, 0.063, 0.85 * alpha)
+	for i in 8:
+		_spr_xy(ci, t, pos + Vector2.RIGHT.rotated(i * TAU / 8.0) * w, angle, sx, sy, col)
 
 
 ## Visual-only data for a troop (never read by the sim), made once, front
@@ -2759,8 +2849,9 @@ func _draw_troop(s: Side, t: Dictionary) -> void:
 		var dr: float = 9.0 * boost * t.vis.k
 		var tc := DISC_YOU if ours else DISC_FOE
 		draw_circle(pos, dr, Color(tc, 0.35 * alpha * fade), true, -1.0, true)
-		draw_arc(pos, dr, 0, TAU, 24, Color(TOWER_OUTLINE, 0.6 * alpha * fade), 2.5, true)
-		draw_arc(pos, dr, 0, TAU, 24, Color(tc, 0.9 * alpha * fade), 1.4, true)
+		draw_arc(pos, dr, 0, TAU, 24, Color(TOWER_OUTLINE, 0.75 * alpha * fade), 3.0, true)
+		draw_arc(pos, dr, 0, TAU, 24, Color(tc, alpha * fade), 1.6, true)
+		draw_arc(pos, dr - 1.3, 0, TAU, 24, Color(1, 1, 1, 0.55 * alpha * fade), 1.0, true)
 	_troop_art(self, pos, t.type, ours, heading.angle() + t.vis.tilt, k, c, alpha * fade, true,
 		false, t.vis.ph)
 	if alpha < 1.0:
@@ -2872,6 +2963,7 @@ func _draw_hover() -> void:
 		hover = pending_spot
 	if not me.field.has_point(hover):
 		return
+	preview_at = anim
 	var spec: Dictionary = Balance.TOWERS[build_type]
 	var why := _spot_reason(hover)
 	if why == "":
@@ -3349,10 +3441,19 @@ func _paint_tower_button(b: Button, st: Dictionary, type: String) -> void:
 		ring = Gfx.GOLD if afford else Color("b8973a")
 	var r := _paint_steel(b, st, 4.0 if on and afford else 0.0, ring, not afford)
 	var bar := r
-	# Wider cards (two-row tray) keep the same layout, centered.
-	var ox := floorf(maxf(0.0, r.size.x - TOWER_W) / 2.0)
-	r = Rect2(r.position.x + ox, r.position.y, r.size.x - ox * 2.0, r.size.y)
-	var icon_c := Vector2(r.position.x + 24, r.get_center().y + 2)
+	# Cards a little wider than TOWER_W (one-row tray) keep the same
+	# layout, centered; the wide cards of the two-row tray (tablets) are
+	# laid out from the left instead (badge 14 px in, name and price at
+	# 64 px), so there is no dead strip left of the badge.
+	var lx := 24.0
+	var tx0 := 48.0
+	if r.size.x > TOWER_W + 30.0:
+		lx = 14.0 + 23.0
+		tx0 = 64.0
+	else:
+		var ox := floorf(maxf(0.0, r.size.x - TOWER_W) / 2.0)
+		r = Rect2(r.position.x + ox, r.position.y, r.size.x - ox * 2.0, r.size.y)
+	var icon_c := Vector2(r.position.x + lx, r.get_center().y + 2)
 	# Type badge: the tower on a disc in its type's accent color (steel,
 	# bronze, ice, olive), so the four read apart at a glance, like the
 	# Send cards' units on their team discs.
@@ -3373,7 +3474,7 @@ func _paint_tower_button(b: Button, st: Dictionary, type: String) -> void:
 	# so it stays readable on the slate card.
 	_tower_art(b, icon_c, type, 0.8, true, 0.0, 0.0, 1.0, false, 1.0,
 		not afford, 1, true)
-	var tx := r.position.x + 48
+	var tx := r.position.x + tx0
 	var name: String = Balance.TOWERS[type].name
 	var size := Gfx.fit_size(name, r.end.x - 7 - tx, 15, 14)
 	Gfx.text(b, Vector2(tx, r.position.y + 24), name, size, Color.WHITE if afford else Color("9fb0c4"),

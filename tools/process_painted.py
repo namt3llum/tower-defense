@@ -89,15 +89,17 @@ UNITS = {
 #     crystal, then two crystals in a V, then a big crystal plus a second
 #     on a glowing ring (painted pointing up; its side crystal fools
 #     "auto", so face 0).
-#   Sniper (gunmetal dome, long barrel; set 5): s3 at L1 and L2, a raised
-#     lit dome with one light-steel rifle barrel (BARREL_TONE), then the
-#     same dome with a side scope and wide brass-edged armour plates past
+#   Sniper (gunmetal dome, long barrel; set 5): L1 s4, a dark ribbed dome
+#     with brass bands and one thick light-steel barrel (BARREL_TONE; face
+#     250: "axis" takes its small top stub for the barrel), so it no longer
+#     reads as a plain grey disc next to the Gun; L2 s3, a raised lit
+#     dome with a side scope and wide brass-edged armour plates past
 #     it (stretched less, so the plates are big: a wider silhouette); L3
 #     s1, the dome with twin railgun rails, their coils turned from cyan to
 #     amber (REHUE: cyan is Frost's). Painted pointing down: "axis" finds
 #     the barrel (see barrel_axis), the barrel is lengthened past the dome
 #     (STRETCH) and the steel lifted (LIFT). Seeds 2/6 are diagonal or
-#     carry a side stub, s4/s5 are drawn in perspective (a cone, not a dome).
+#     carry a side stub; s5 is drawn in perspective (a cone, not a dome).
 # Seeds 1 and 4 are mostly painted diagonal: "auto" turns them, but a
 # rear stock or side part can be farther than the muzzle, so check.
 TURRET_REACH = 34.0
@@ -110,7 +112,7 @@ TURRETS = {
     "cannon_3": ("v2:cannon_l3_s3", "auto"),
     "frost_1": ("v2:frost_l1_s6", "auto"), "frost_2": ("v2:frost_l2_s6", "auto"),
     "frost_3": ("v2:frost_l3_s6", 0),
-    "sniper_1": ("v5:sniper_l1_s3", "axis"), "sniper_2": ("v5:sniper_l2_s3", "axis"),
+    "sniper_1": ("v5:sniper_l1_s4", 250), "sniper_2": ("v5:sniper_l2_s3", "axis"),
     "sniper_3": ("v5:sniper_l3_s1", "axis"),
 }
 # Round things: output -> (raw, world diameter of the content).
@@ -179,7 +181,12 @@ STRETCH = {"sniper_1": 0.33, "sniper_2": 0.45, "cannon_2": 0.56}
 # (see mount): the v5 Sniper domes.
 BODY_CENTRE = {"sniper_1", "sniper_2", "sniper_3"}
 # Turrets whose dark steel is lifted (gain, gamma; see lift).
-LIFT = {"sniper_1": (1.06, 0.94), "sniper_2": (1.06, 0.94), "sniper_3": (1.06, 0.94)}
+LIFT = {"sniper_1": (1.06, 0.94), "sniper_2": (1.06, 0.94), "sniper_3": (1.06, 0.94),
+        "cannon_3": (1.06, 0.86)}
+# Turrets given a warm rim highlight (#FFCC60) on their lit up-left edges,
+# after LIFT (see warm_rim): Cannon L3's dark spoked wheel otherwise loses
+# the bright bronze silhouette L1 and L2 have.
+WARM_RIM = {"cannon_3"}
 # Turrets built from more than one painting, so each level grows its
 # silhouette (not only its rim colour): output -> parts pasted over the
 # raw cut-out (and over the original, which fills the cut's holes) before
@@ -525,6 +532,23 @@ def lift(im, gain, gamma):
     out = Image.fromarray(hsv.astype(np.uint8), "HSV").convert("RGBA")
     out.putalpha(al)
     return out
+
+
+def warm_rim(im, color=(255, 204, 96), sat=1.05):
+    """A warm highlight round the art's lit (up-left) edges, 2 texels (1
+    world px) wide, fainter on the other edges, inside the dark outline;
+    plus a little more saturation, so a dark turret keeps a bright
+    bronze silhouette."""
+    im = punch(im, sat)
+    a = np.asarray(im).astype(np.float32)
+    solid = a[..., 3] > 240
+    def edge(dy, dx):
+        return solid & ~np.roll(np.roll(solid, dy, 0), dx, 1)
+    lit = edge(1, 1) | edge(2, 2) | edge(2, 0) | edge(0, 2)
+    other = edge(-1, -1) | edge(-1, 0) | edge(0, -1)
+    w = np.where(lit, 0.6, np.where(other, 0.2, 0.0))
+    a[..., :3] = a[..., :3] * (1 - w[..., None]) + np.array(color, np.float32) * w[..., None]
+    return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8), "RGBA")
 
 
 def compose(name, raw, orig, cache, marker=False):
@@ -887,6 +911,8 @@ def main():
                                 STRETCH.get(name), name in BODY_CENTRE, name in BARREL_TONE)
             if name in LIFT:
                 img = lift(img, *LIFT[name])
+            if name in WARM_RIM:
+                img = warm_rim(img)
             if name in REHUE:
                 img = rehue(img, REHUE[name])
             if name in BANDS:
