@@ -12,6 +12,8 @@ const HP_GROWTH_PER_MIN := 0.2
 
 ## Seconds between troops entering a lane when several are summoned at once.
 const SPAWN_SPACING := 0.3
+## Minimum distance between two tower centers, matching the tower art (~44px) so towers never overlap.
+const TOWER_SPACING := 44.0
 
 const TOWER_RADIUS := 16.0
 const PATH_WIDTH := 40.0

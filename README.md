@@ -26,7 +26,7 @@ Step 3 of 4: real art and sound, more units, upgrades and maps. You play the bot
 - **Touch and keys:** on a touch screen, tap once to preview a tower and again to build it. On desktop: 1-4 pick a tower, Q W E R T summon, U upgrade, S sell, F fast, M mute, Space or Esc for the menu. The game pauses itself when the tab or app goes to the background.
 - **Help and settings:** the first game shows step-by-step hints (the menu can show them again). Music and sound volume live in the menu and are saved.
 
-Art, sound and music are CC0; see [CREDITS.md](CREDITS.md).
+Art, sound and music are CC0 (the battlefield art was made for this game); see [CREDITS.md](CREDITS.md).
 
 Roadmap:
 1. Project setup, web build, auto-deploy.
