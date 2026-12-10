@@ -13,8 +13,9 @@ repo; this script reads it and writes only the processed assets.
 RAW_DIR is the first painted set (td_painted: troops, keep, decor, water);
 RAW2_DIR the second (td_painted2: turrets with real barrels, the tower
 base, dirt); RAW3_DIR the third (td_painted3: the twin-barrelled Gun);
-RAW4_DIR the fourth (td_painted4: clean lawns, no stones or spots). A pick
-written "v2:NAME" / "v3:NAME" / "v4:NAME" comes from that set, a bare NAME
+RAW4_DIR the fourth (td_painted4: clean lawns, no stones or spots);
+RAW5_DIR the fifth (td_painted5: the Sniper domes, the crimson Brute). A
+pick written "v2:NAME" ... "v5:NAME" comes from that set, a bare NAME
 from RAW_DIR. The sets reuse SUBJECT_sSEED names, so each set's cut-outs
 are cached apart (CUT_CACHE/v2, CUT_CACHE/v3).
 
@@ -85,9 +86,13 @@ UNITS = {
 #     crystal, then two crystals in a V, then a big crystal plus a second
 #     on a glowing ring (painted pointing up; its side crystal fools
 #     "auto", so face 0).
-#   Sniper (dark steel, long barrel): s5 a thin barrel on a small disc
-#     (s2's is 11x its mount, too long to fit), then s2 at L2/L3: a long
-#     barrel on a bigger armoured mount.
+#   Sniper (gunmetal dome, long barrel; set 5): s3 at L1 and L2, a raised
+#     lit dome with one rifle barrel, then the same dome with a side scope
+#     and brass-edged armour plates; L3 s1, the dome with twin railgun rails
+#     and glowing cyan coils. Painted pointing down: "axis" finds the barrel
+#     (see barrel_axis), the barrel is lengthened past the dome (STRETCH)
+#     and the steel lifted (LIFT). Seeds 2/6 are diagonal or carry a side
+#     stub, s4/s5 are drawn in perspective (a cone, not a dome).
 # Seeds 1 and 4 are mostly painted diagonal: "auto" turns them, but a
 # rear stock or side part can be farther than the muzzle, so check.
 TURRET_REACH = 34.0
@@ -100,8 +105,8 @@ TURRETS = {
     "cannon_3": ("v2:cannon_l3_s3", "auto"),
     "frost_1": ("v2:frost_l1_s6", "auto"), "frost_2": ("v2:frost_l2_s6", "auto"),
     "frost_3": ("v2:frost_l3_s6", 0),
-    "sniper_1": ("v2:sniper_l1_s5", "auto"), "sniper_2": ("v2:sniper_l2_s2", "auto"),
-    "sniper_3": ("v2:sniper_l3_s2", "auto"),
+    "sniper_1": ("v5:sniper_l1_s3", "axis"), "sniper_2": ("v5:sniper_l2_s3", "axis"),
+    "sniper_3": ("v5:sniper_l3_s1", "axis"),
 }
 # Round things: output -> (raw, world diameter of the content).
 ROUND = {
@@ -130,10 +135,11 @@ LAWN_DEBLOTCH = 0
 # Units whose red (_foe) copy is its own painting instead of a recolor of
 # the blue one: output -> (raw pick, face), processed exactly like the blue
 # unit (same world size, outline and facing) and saved as NAME_foe.png
-# untouched by to_foe. Empty until the art is picked; e.g. a dedicated
-# crimson Brute from a fifth set: "troop_brute": ("v5:brute_red_s1", 180).
-# --foe NAME=PICK[@FACE] sets one from the command line.
-FOE_UNITS = {}
+# untouched by to_foe. The Brute: set 5's crimson tank s6, full-length
+# tracks and one turret, so it keeps the blue tank's footprint (s2 is as
+# clean but on four wheel pods, a shorter hull; s3/s4 are diagonal, s5
+# small). --foe NAME=PICK[@FACE] sets one from the command line.
+FOE_UNITS = {"troop_brute": ("v5:brute_red_s6", 180)}
 TEAM_ITEMS = {"troop_runner", "troop_knight", "troop_medic", "troop_brute", "troop_swarm", "hq"}
 # Per-item team tuning (see to_foe / to_you). "min_sat": only pixels with
 # more color than this change, so steel stays steel. "val"/"sat": how much
@@ -157,6 +163,16 @@ TEAM_TUNE = {
 # Turrets that get a thin cool rim light (#C9D2DC) down the lit side of
 # the barrel, so a dark barrel still reads over the dark path.
 RIM_LIGHT = {"sniper_1", "sniper_2", "sniper_3"}
+# Turrets whose barrel is lengthened (see stretch_barrel): the target
+# mount radius / reach, so the Sniper is the long gun at every level. Not
+# L3: its twin rails splay in a V and already reach far (0.34); stretching
+# rows would lengthen one rail more than the other.
+STRETCH = {"sniper_1": 0.33, "sniper_2": 0.32}
+# Turrets that pivot on the centre of their body, not its deepest point
+# (see mount): the v5 Sniper domes.
+BODY_CENTRE = {"sniper_1", "sniper_2", "sniper_3"}
+# Turrets whose dark steel is lifted (gain, gamma; see lift).
+LIFT = {"sniper_1": (1.06, 0.94), "sniper_2": (1.06, 0.94), "sniper_3": (1.06, 0.94)}
 # Decor saturation, so bronze towers stand out from bushes and rocks.
 DECOR_SAT = {"bush": 0.85}
 
@@ -357,7 +373,18 @@ def mount(im):
     al = np.asarray(im.getchannel("A")) > 128
     dist = ndimage.distance_transform_edt(al)
     cy, cx = np.unravel_index(np.argmax(dist), dist.shape)
+    if mount.body:
+        # A dome with uneven armour plates round it: the deepest point
+        # drifts toward the bulkier side, off the barrel's line. Use the
+        # centre of the body instead (the shape with the barrel and plates
+        # opened away), which is where the painted barrel starts.
+        small = al[::4, ::4]
+        body = ndimage.binary_opening(small, structure=disk(dist[cy, cx] * 0.35 / 4))
+        cy, cx = (int(round(v * 4 + 1.5)) for v in ndimage.center_of_mass(body))
     return cx, cy, dist[cy, cx]
+
+
+mount.body = False
 
 
 def barrel_angle(im):
@@ -369,6 +396,43 @@ def barrel_angle(im):
     far = d >= np.quantile(d, 0.985)
     vx, vy = (xs[far] - cx).mean(), (ys[far] - cy).mean()
     return float(np.degrees(np.arctan2(vx, -vy)))
+
+
+def barrel_axis(im):
+    """For "axis" turrets (the v5 Sniper domes, painted pointing down or
+    diagonally): a first guess from the thin parts (the alpha mask opened
+    by a fifth of the mount radius leaves barrels, rails and plates; each
+    pixel past the mount weighs by its distance squared), then refined to
+    the angle within 20 deg about which the silhouette is most nearly
+    mirror-symmetric (a twin-rail V pulls the first guess off; the mount
+    body is symmetric about its barrel). A best at the edge of that window
+    means there is no clear mirror axis (a big side scope): the first
+    guess stands."""
+    cx, cy, r = mount(im)
+    a = np.asarray(im.getchannel("A")) > 128
+    small = a[::2, ::2]
+    op = ndimage.binary_opening(small, structure=disk(max(2, r * 0.11)))
+    ys, xs = np.nonzero(small & ~op)
+    xs, ys = xs * 2 - cx, ys * 2 - cy
+    w = np.clip(np.hypot(xs, ys) - r, 0, None) ** 2
+    guess = float(np.degrees(np.arctan2((w * xs).sum(), -(w * ys).sum())))
+    # Symmetry search on a quarter-size mask centred on the mount.
+    q = Image.fromarray((a * 255).astype(np.uint8)).resize((im.width // 4, im.height // 4), Image.BILINEAR)
+    c = (cx / 4.0, cy / 4.0)
+    best, best_s = guess, -1.0
+    span = np.arange(guess - 20, guess + 20.1, 1.0)
+    for ang in span:
+        m = np.asarray(q.rotate(ang, Image.BILINEAR, center=c)).astype(np.float32) / 255.0
+        x0 = int(round(c[0]))
+        half = min(x0, m.shape[1] - x0 - 1)
+        left = m[:, x0 - half:x0][:, ::-1]
+        right = m[:, x0 + 1:x0 + 1 + half]
+        sc = np.minimum(left, right).sum() / max(np.maximum(left, right).sum(), 1.0)
+        if sc > best_s:
+            best, best_s = ang, sc
+    if abs(best - guess) >= 19.5:
+        return guess
+    return float(best)
 
 
 def rim_light(im, r_mount, color=(201, 210, 220)):
@@ -388,7 +452,55 @@ def rim_light(im, r_mount, color=(201, 210, 220)):
     return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8), "RGBA")
 
 
-def turret(raw, face, orig, rim=False):
+def stretch_barrel(im, ratio):
+    """Lengthen the barrel past the mount (the art points up, centred on
+    the mount) until mount radius / reach is `ratio`: the rows where only
+    the barrel shows are stretched, the muzzle (the top third of them) is
+    kept as painted, so a short-barrelled dome gets a long rifle."""
+    cx, cy, r_in = mount(im)
+    a = np.asarray(im.getchannel("A")) > 128
+    rows = np.nonzero(a.any(1))[0]
+    top = int(rows[0])
+    count = a.sum(1)
+    edge = int(cy)
+    while edge > top and count[edge] > r_in * 0.55:
+        edge -= 1
+    out_len = edge - top
+    want = r_in / ratio - (cy - edge)
+    if out_len < 4 or want <= out_len:
+        return im
+    tip = top + int(out_len * 0.35)
+    mid = int(round(want - (tip - top)))
+    d = mid - (edge - tip)
+    w, h = im.size
+    new = Image.new("RGBA", (w, h + d), (0, 0, 0, 0))
+    new.paste(im.crop((0, 0, w, tip)), (0, 0))
+    new.paste(im.crop((0, tip, w, edge)).resize((w, mid), Image.BICUBIC), (0, tip))
+    new.paste(im.crop((0, edge, w, h)), (0, edge + d))
+    return new
+
+
+def lift(im, gain, gamma):
+    """Brighten the dark steel (value * gain, mids lifted by gamma), so a
+    gunmetal dome reads raised and lit, not as a hole in the pad."""
+    al = im.getchannel("A")
+    hsv = np.asarray(im.convert("RGB").convert("HSV")).astype(np.float32)
+    v = hsv[..., 2] / 255.0
+    hsv[..., 2] = np.clip((v ** gamma) * gain * 255.0, 0, 255)
+    out = Image.fromarray(hsv.astype(np.uint8), "HSV").convert("RGBA")
+    out.putalpha(al)
+    return out
+
+
+def turret(raw, face, orig, rim=False, stretch=None, body=False):
+    mount.body = body
+    try:
+        return _turret(raw, face, orig, rim, stretch)
+    finally:
+        mount.body = False
+
+
+def _turret(raw, face, orig, rim, stretch):
     im = clean(raw, orig)
     # Rotate about the mount centre (pad first so nothing is clipped).
     side = int(max(im.size) * 1.5)
@@ -397,10 +509,14 @@ def turret(raw, face, orig, rim=False):
     im = big
     if face == "auto":
         face = barrel_angle(im)
+    elif face == "axis":
+        face = barrel_axis(im)
     turn = face
     if face:
         cx, cy, _ = mount(im)
         im = im.rotate(face, Image.BICUBIC, expand=False, center=(cx, cy))
+    if stretch:
+        im = stretch_barrel(im, stretch)
     cx, cy, r_in = mount(im)
     ys, xs = np.nonzero(np.asarray(im.getchannel("A")) > 16)
     reach = np.sqrt((xs - cx) ** 2 + (ys - cy) ** 2).max() + 2
@@ -578,7 +694,10 @@ def main():
                 report[-1] += "  foe: own painting %s" % foe_units[name][0]
     for name, (src, face) in TURRETS.items():
         if want(name):
-            img, reach = turret(cut(raw, cache, src), face, original(raw, src), name in RIM_LIGHT)
+            img, reach = turret(cut(raw, cache, src), face, original(raw, src), name in RIM_LIGHT,
+                                STRETCH.get(name), name in BODY_CENTRE)
+            if name in LIFT:
+                img = lift(img, *LIFT[name])
             if name in SILVER:
                 img = silver(img)
             save(img, name, False)
