@@ -6,9 +6,15 @@ with FLUX.1 schnell for this game, see CREDITS.md). It stays out of the
 repo; this script reads it and writes only the processed assets.
 
     python3 -I tools/process_painted.py RAW_DIR [OUT_DIR] [CUT_CACHE]
+        [--only NAME,NAME] [--grass FILE] [--grass-calm K]
 
 OUT_DIR defaults to assets/sprites next to this script, CUT_CACHE (rembg
-cut-outs, slow to make) to /tmp/painted_cut.
+cut-outs, slow to make) to /tmp/painted_cut. --only remakes just the named
+outputs (e.g. hq,troop_brute,ground_grass). --grass takes the lawn from any
+square image instead of the raw set's pick (a calmer lawn can be dropped in
+without renaming it), and --grass-calm sets how much of its contrast is
+kept (default 0.72). The game shader flattens the lawn further; its knobs
+are lawn_contrast / lawn_flat in assets/shaders/ground.gdshader.
 
 Steps:
   * Background removal with rembg ("isnet-general-use"), then the alpha is
@@ -74,6 +80,23 @@ TEXTURES = {
     "ground_water": ("tex_water_s2", 256),
 }
 TEAM_ITEMS = {"troop_runner", "troop_knight", "troop_medic", "troop_brute", "troop_swarm", "hq"}
+# Per-item team tuning (see to_foe / to_you). "min_sat": only pixels with
+# more color than this change, so steel stays steel. "val"/"sat": how much
+# the recolored pixels are lifted. "outline": a dark rim in texels, so
+# overlapping copies (a tank column) separate.
+TEAM_TUNE = {
+    # Keep: clean red banners and roof panel, the stone stays neutral.
+    "hq": {"foe": {"val": 1.3, "sat": 1.45, "min_sat": 0.18, "hue": 0.0}},
+    # Tank: only the hull plates go red, and brighter, so a column of red
+    # tanks reads as tanks, not a maroon mass; gun and treads stay steel.
+    "troop_brute": {"foe": {"val": 1.85, "sat": 1.1, "min_sat": 0.2, "hue": 2.0}, "you": {"val": 1.2, "sat": 1.1},
+                    "outline": 1.6},
+    # Plane: a clean saturated blue (#3D7BFF), apart from the river's blue.
+    "troop_swarm": {"you": {"hue": 220.0, "sat": 1.6, "val": 1.4}, "foe": {"val": 1.2, "sat": 1.2},
+                    "outline": 1.4},
+}
+# Decor saturation, so bronze towers stand out from bushes and rocks.
+DECOR_SAT = {"bush": 0.85}
 
 
 def original(raw_dir, name):
@@ -133,20 +156,42 @@ def bbox(im, thr=24):
     return im.getchannel("A").point(lambda v: 255 if v > thr else 0).getbbox()
 
 
-def to_foe(im):
-    """Blue accents to red: shift only blue-ish hues, keep value and saturation."""
-    hsv = np.asarray(im.convert("RGB").convert("HSV")).astype(np.float32)
+def blue_weight(hsv, min_sat=0.12):
+    """0..1 per pixel: how blue it is (full at 195-240 deg, fading out by
+    170 / 265), and only where there is some color (steel greys stay grey)."""
     h, s = hsv[..., 0] * 360.0 / 255.0, hsv[..., 1] / 255.0
-    # Weight: full at 195-240 deg, fading out by 170 / 265, and only where
-    # there is some color (steel greys stay grey).
     wh = np.clip(1.0 - np.maximum(0.0, np.maximum(195.0 - h, h - 240.0)) / 25.0, 0.0, 1.0)
-    ws = np.clip((s - 0.12) / 0.15, 0.0, 1.0)
-    w = wh * ws
-    nh = (h + w * (358.0 - 215.0 - (h - 215.0) * 0.4)) % 360.0
+    ws = np.clip((s - min_sat) / 0.15, 0.0, 1.0)
+    return h, wh * ws
+
+
+def to_foe(im, val=1.12, sat=1.1, min_sat=0.12, hue=None):
+    """Blue accents to red: shift only blue-ish hues, keep value and saturation.
+    `hue` (degrees) pulls the reds tighter round one clean red."""
+    hsv = np.asarray(im.convert("RGB").convert("HSV")).astype(np.float32)
+    h, w = blue_weight(hsv, min_sat)
+    if hue is None:
+        nh = (h + w * (358.0 - 215.0 - (h - 215.0) * 0.4)) % 360.0
+    else:
+        nh = (h + w * (hue + 360.0 - h + (h - 215.0) * 0.15)) % 360.0
     hsv[..., 0] = nh * 255.0 / 360.0
-    # Reds read darker than blues at the same value: lift them a touch.
-    hsv[..., 1] = np.clip(hsv[..., 1] * (1.0 + 0.1 * w), 0, 255)
-    hsv[..., 2] = np.clip(hsv[..., 2] * (1.0 + 0.12 * w), 0, 255)
+    # Reds read darker than blues at the same value: lift them.
+    hsv[..., 1] = np.clip(hsv[..., 1] * (1.0 + (sat - 1.0) * w), 0, 255)
+    hsv[..., 2] = np.clip(hsv[..., 2] * (1.0 + (val - 1.0) * w), 0, 255)
+    rgb = Image.fromarray(hsv.astype(np.uint8), "HSV").convert("RGB")
+    out = rgb.convert("RGBA")
+    out.putalpha(im.getchannel("A"))
+    return out
+
+
+def to_you(im, hue=None, val=1.0, sat=1.0, min_sat=0.12):
+    """Push the blue accents toward one clean hue, more saturated."""
+    hsv = np.asarray(im.convert("RGB").convert("HSV")).astype(np.float32)
+    h, w = blue_weight(hsv, min_sat)
+    if hue is not None:
+        hsv[..., 0] = (h + w * (hue - h) * 0.8) * 255.0 / 360.0
+    hsv[..., 1] = np.clip(hsv[..., 1] * (1.0 + (sat - 1.0) * w), 0, 255)
+    hsv[..., 2] = np.clip(hsv[..., 2] * (1.0 + (val - 1.0) * w), 0, 255)
     rgb = Image.fromarray(hsv.astype(np.uint8), "HSV").convert("RGB")
     out = rgb.convert("RGBA")
     out.putalpha(im.getchannel("A"))
@@ -271,8 +316,8 @@ def seamless(a, rng):
     return rolled * (1 - m[..., None]) + a * m[..., None]
 
 
-def texture(raw_dir, name, size, kind):
-    im = Image.open(os.path.join(raw_dir, name + ".png")).convert("RGB")
+def texture(raw_dir, name, size, kind, src=None, calm=None):
+    im = Image.open(src or os.path.join(raw_dir, name + ".png")).convert("RGB")
     # The art has a painted vignette/border of rocks: use the calmer centre.
     w = im.width
     c = int(w * 0.07)
@@ -282,43 +327,71 @@ def texture(raw_dir, name, size, kind):
     a = seamless(a, np.random.default_rng(7))
     mean = a.reshape(-1, 3).mean(0)
     # Calm it a little so towers and troops stay the most contrasty thing.
-    calm = {"grass": 0.72, "dirt": 0.7, "water": 0.8}[kind]
+    if calm is None:
+        calm = {"grass": 0.72, "dirt": 0.7, "water": 0.8}[kind]
     a = mean + (a - mean) * calm
     return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8), "RGB")
 
 
 def main():
-    raw = sys.argv[1]
+    import argparse
+    ap = argparse.ArgumentParser(description="Process the raw painted art set.")
+    ap.add_argument("raw")
+    ap.add_argument("out", nargs="?")
+    ap.add_argument("cache", nargs="?", default="/tmp/painted_cut")
+    ap.add_argument("--only", default="", help="comma list of outputs to remake")
+    ap.add_argument("--grass", default=None, help="lawn image to use instead of the raw pick")
+    ap.add_argument("--grass-calm", type=float, default=None, help="lawn contrast kept (0..1)")
+    args = ap.parse_args()
+    raw, cache = args.raw, args.cache
     here = os.path.dirname(os.path.abspath(__file__))
-    out = sys.argv[2] if len(sys.argv) > 2 else os.path.join(here, "..", "assets", "sprites")
-    cache = sys.argv[3] if len(sys.argv) > 3 else "/tmp/painted_cut"
+    out = args.out or os.path.join(here, "..", "assets", "sprites")
+    only = set(filter(None, args.only.split(",")))
+    want = lambda name: not only or name in only
     os.makedirs(out, exist_ok=True)
     report = []
 
     def save(img, name, team):
+        tune = TEAM_TUNE.get(name, {})
+        if tune.get("outline"):
+            pad = int(np.ceil(tune["outline"])) + 1
+            img = outline(square(img, max(img.size) + pad * 2), tune["outline"], (20, 22, 28), 0.8)
         if team:
-            img.save(os.path.join(out, name + "_you.png"), optimize=True)
-            to_foe(img).save(os.path.join(out, name + "_foe.png"), optimize=True)
+            you = to_you(img, **tune["you"]) if "you" in tune else img
+            you.save(os.path.join(out, name + "_you.png"), optimize=True)
+            to_foe(img, **tune.get("foe", {})).save(os.path.join(out, name + "_foe.png"), optimize=True)
         else:
             img.save(os.path.join(out, name + ".png"), optimize=True)
         report.append("%-14s %dx%d" % (name, img.width, img.height))
 
     for name, (src, face, world) in UNITS.items():
-        save(unit(cut(raw, cache, src), face, world), name, True)
+        if want(name):
+            save(unit(cut(raw, cache, src), face, world), name, True)
     for name, (src, face, plate) in TURRETS.items():
-        img, reach = turret(cut(raw, cache, src), face, plate, original(raw, src))
-        save(img, name, False)
-        report[-1] += "  reach %.1f" % reach
+        if want(name):
+            img, reach = turret(cut(raw, cache, src), face, plate, original(raw, src))
+            save(img, name, False)
+            report[-1] += "  reach %.1f" % reach
     for name, (src, world) in ROUND.items():
+        if not want(name):
+            continue
         img = round_item(cut(raw, cache, src), world, original(raw, src))
         if name == "tower_base":
             # A paler, cooler stone than the bronze turrets that sit on it.
             img = punch(img, 0.55, 1.12, 0.9)
         save(img, name, name in TEAM_ITEMS)
     for name, (src, content) in DECOR.items():
-        save(decor(cut(raw, cache, src), content), name, False)
+        if want(name):
+            img = decor(cut(raw, cache, src), content)
+            if name in DECOR_SAT:
+                img = punch(img, DECOR_SAT[name])
+            save(img, name, False)
     for name, (src, size) in TEXTURES.items():
-        img = texture(raw, src, size, name.split("_")[1])
+        if not want(name):
+            continue
+        kind = name.split("_")[1]
+        img = texture(raw, src, size, kind, args.grass if kind == "grass" else None,
+                      args.grass_calm if kind == "grass" else None)
         img.save(os.path.join(out, name + ".jpg"), quality=88, optimize=True)
         report.append("%-14s %dx%d" % (name, size, size))
     print("\n".join(report))

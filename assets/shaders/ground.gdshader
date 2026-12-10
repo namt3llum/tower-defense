@@ -11,6 +11,7 @@ uniform vec3 foe_grass : source_color = vec3(0.45, 0.56, 0.25);
 uniform vec3 me_grass : source_color = vec3(0.31, 0.54, 0.29);
 uniform vec3 water : source_color = vec3(0.24, 0.50, 0.66);
 uniform vec3 bank : source_color = vec3(0.42, 0.36, 0.25);
+uniform vec3 wet_bank : source_color = vec3(0.184, 0.369, 0.165); // #2F5E2A
 uniform float desaturate = 0.0;
 uniform sampler2D grass_tex : source_color, repeat_enable, filter_linear_mipmap;
 uniform sampler2D water_tex : source_color, repeat_enable, filter_linear_mipmap;
@@ -18,6 +19,14 @@ uniform float grass_tile = 300.0;         // World px per lawn tile.
 // Mean colors of the textures (after the lawn's desaturation), so each
 // half's lawn averages exactly its grass color and the paint gives detail.
 uniform vec3 grass_mean = vec3(0.353, 0.531, 0.261);
+// Lawn calm, so towers and troops stay the most contrasty things. Retune
+// these (and grass_mean) when a calmer lawn texture lands:
+//   lawn_contrast: share of the paint's value range kept (1 = raw paint).
+//   lawn_flat: blend toward the flat half color (0 = all paint).
+//   lawn_sat: paint saturation kept, before the tint to the half color.
+uniform float lawn_contrast = 0.55;
+uniform float lawn_flat = 0.35;
+uniform float lawn_sat = 0.78;
 uniform vec3 water_mean = vec3(0.256, 0.721, 0.787);
 
 varying vec2 wpos;
@@ -57,18 +66,23 @@ void fragment() {
 	// raw paint so towers and troops stay the most contrasty thing.
 	vec3 base = top ? foe_grass : me_grass;
 	float lum = dot(col, vec3(0.299, 0.587, 0.114));
-	col = mix(vec3(lum), col, 0.78);
-	col = (grass_mean + (col - grass_mean) * 0.7) / grass_mean * base;
+	col = mix(vec3(lum), col, lawn_sat);
+	col = (grass_mean + (col - grass_mean) * lawn_contrast) / grass_mean * base;
+	col = mix(col, base, lawn_flat);
 	// Broad light and shade patches (120-200px), the light ones warmer.
 	float lp = smoothstep(0.36, 0.64, noise(p / 170.0 + vec2(5.3, 1.7)));
 	col *= mix(vec3(0.94, 0.94, 0.96), vec3(1.06, 1.07, 0.98), lp);
 
 	// River between the halves, with muddy banks and a soft shadow.
 	float d = abs(p.y - split);
-	float shadow = 1.0 - 0.3 * (1.0 - smoothstep(11.0, 24.0, d));
+	float shadow = 1.0 - 0.3 * (1.0 - smoothstep(13.0, 26.0, d));
 	col *= shadow;
 	float wobble = sin(p.x * 0.045) * 0.8 + sin(p.x * 0.13 + 1.7) * 0.4;
-	float bank_edge = 12.0 + wobble;
+	float bank_edge = 14.0 + wobble;
+	if (d < bank_edge + 3.0) {
+		// A darker wet edge where the lawn meets the bank.
+		col = mix(col, wet_bank, 0.7);
+	}
 	if (d < bank_edge) {
 		col = bank * (0.9 + 0.2 * noise(p / 4.0));
 	}
@@ -84,6 +98,8 @@ void fragment() {
 		w += vec3(0.14, 0.16, 0.16) * smoothstep(0.86, 0.95, glint) * (1.0 - d / bank_edge);
 		// Darker toward the banks: depth.
 		w *= mix(0.8, 1.0, smoothstep(0.0, 6.0, bank_edge - 3.0 - d));
+		// A lighter channel down the middle.
+		w += vec3(0.05, 0.07, 0.07) * (1.0 - smoothstep(0.0, 5.0, d));
 		col = w;
 	}
 

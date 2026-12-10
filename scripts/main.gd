@@ -31,16 +31,44 @@ const PAINT_PX := 2.0       ## Texels per world pixel of the painted sprites.
 const DISC_YOU := Color("3d8bff")
 const DISC_FOE := Color("f0464e")
 const DISC_EDGE := Color("10151f")
-## Towers: a painted stone pad set in a thin team-colored rim, and the
-## type's painted turret (one per level) on top, which turns toward its
-## target. TOWER_R is the drawn radius of the rim, half of
-## Balance.TOWER_SPACING, so towers at the closest legal spacing just touch.
+## Towers: a soft team-colored glow, a dark outline, a level rim (steel,
+## bronze, gold), the painted stone pad, and the type's painted turret for
+## its level on top, which turns toward its target. TOWER_R is half of
+## Balance.TOWER_SPACING: the rim's outer edge sits a pixel past it, so
+## towers at the closest legal spacing just overlap their outlines.
 const TOWER_R := 22.0
+const RIM_OUT := 23.0       ## Outer radius of the level rim...
+const RIM_IN := 19.5        ## ...and inner (the pad shows inside it).
+const TOWER_OUTLINE := Color("1b2230")
+## Turret art per type: one PNG per level (res://assets/sprites/NAME.png).
+## Swapping in new art is one name here. "steel" recolors a bronze turret
+## to cool steel at load (Gun, so it never reads as the bronze Cannon);
+## set it false once the art is painted steel. "accent" backs the Build
+## card icon.
+const TURRET_ART := {
+	"gun": {"files": ["gun_1", "gun_2", "gun_3"], "steel": true, "accent": Color("8a96a3")},
+	"cannon": {"files": ["cannon_1", "cannon_2", "cannon_3"], "steel": false, "accent": Color("b8742e")},
+	"frost": {"files": ["frost_1", "frost_2", "frost_3"], "steel": false, "accent": Color("5bc8e8")},
+	"sniper": {"files": ["sniper_1", "sniper_2", "sniper_3"], "steel": false, "accent": Color("6b7b4a")},
+}
+## Every turret is fitted to the same size, whatever its bitmap: at most
+## TURRET_PX wide (barrels included) and a swivel plate (outline included)
+## of at most TURRET_PLATE radius, so the level rim always shows round it.
+## Then each level is drawn a step bigger.
+const TURRET_PX := 47.0
+const TURRET_PLATE := 17.0
+const LEVEL_STEP := [1.0, 1.1, 1.2]
+const LEVEL_RIM := [Color("9aa3b2"), Color("c58b4a"), Color("f2c94c")]
 ## Painted decor is bright: a touch of shade so it sits in the lawn.
 const DECOR_TINT := {
 	"tree_big": Color(0.9, 0.93, 0.86), "tree_round": Color(0.88, 0.9, 0.84),
 	"tree_small": Color(0.92, 0.95, 0.88), "bush": Color(0.86, 0.9, 0.82),
 }
+## Drawn width (world px) of each map tree, bush and rock that blocks
+## building: a clear ladder, bush < rock < tower < tree. Purely visual:
+## the blocking radius is the Sim's.
+const DECOR_PX := {"tree_big": 78.0, "tree_round": 74.0, "tree_small": 50.0, "bush": 28.0,
+	"rock_a": 40.0, "rock_b": 46.0, "rock_c": 44.0}
 ## Ground textures: world pixels per tile.
 const DIRT_TILE := 230.0
 
@@ -128,7 +156,8 @@ var music_slider: HSlider
 var sfx_slider: HSlider
 
 var tex := {}
-var muzzle := {}            ## Muzzle distance from the tower centre, per turret texture.
+var muzzle := {}            ## Muzzle distance from the tower centre at Lv1 size, per turret texture.
+var turret_k := {}          ## Draw scale per turret texture (see TURRET_PX), times 1 / PAINT_PX.
 var dirt_tex: CanvasTexture
 var sfx := {}
 var sfx_cooldown := {}
@@ -209,20 +238,27 @@ func _load_assets() -> void:
 	for type in TROOP_ART:
 		for team in ["you", "foe"]:
 			tex["troop_%s_%s" % [type, team]] = load("res://assets/sprites/troop_%s_%s.png" % [type, team])
-	# Turrets per level: gun_1, gun_2, gun_3 and so on. The muzzle sits just
-	# inside the sprite's reach (it is cropped round the swivel centre).
-	for name in ["gun", "cannon", "frost", "sniper"]:
+	# Turrets per level, stored as gun_1, gun_2 ... whatever their file. The
+	# bitmap is centred on the swivel; the muzzle sits just inside its reach.
+	for type in TURRET_ART:
+		var art: Dictionary = TURRET_ART[type]
 		for lv in [1, 2, 3]:
-			var t: Texture2D = load("res://assets/sprites/%s_%d.png" % [name, lv])
-			tex["%s_%d" % [name, lv]] = t
-			muzzle["%s_%d" % [name, lv]] = t.get_width() / 2.0 / PAINT_PX * 0.86
+			var key := "%s_%d" % [type, lv]
+			var t: Texture2D = load("res://assets/sprites/%s.png" % art.files[lv - 1])
+			if art.steel:
+				t = _steel(t)
+			tex[key] = t
+			var w := t.get_width() / PAINT_PX
+			turret_k[key] = minf(TURRET_PX / w, TURRET_PLATE / _plate_radius(t))
+			muzzle[key] = w / 2.0 * turret_k[key] * 0.86
 	# Ground textures, repeating (the river and lawn sample them in the
 	# ground shader; the path draws world-anchored regions of the dirt).
 	dirt_tex = CanvasTexture.new()
 	dirt_tex.diffuse_texture = load("res://assets/sprites/ground_dirt.jpg")
 	dirt_tex.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 	dirt_tex.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	# Half-saturated copies for the Build cards you can't afford yet.
+	# Half-saturated copies for the Build cards you can't afford yet (after
+	# the steel recolor, so a grey Gun is still steel).
 	for name in ["tower_base", "gun_1", "cannon_1", "frost_1", "sniper_1"]:
 		var img: Image = tex[name].get_image()
 		if img.is_compressed():
@@ -1052,12 +1088,16 @@ func _draw() -> void:
 			var a := 1.0
 			if d.kind.begins_with("tree") or d.kind == "bush":
 				for t in s.towers:
-					var gap: float = d.pos.distance_to(t.pos) - d.radius * 1.6 - TOWER_R
+					var gap: float = d.pos.distance_to(t.pos) - DECOR_PX[d.kind] * 0.4 - TOWER_R
 					a = minf(a, lerpf(0.6, 1.0, clampf(gap / 30.0, 0.0, 1.0)))
 			thin[d] = a
-			_shadow(self, d.pos + Vector2(5, 7), d.radius * 0.9, 0.28 * a)
+			var big: bool = d.kind.begins_with("tree")
+			_shadow(self, d.pos + (Vector2(6, 8) if big else Vector2(3, 5)),
+				DECOR_PX[d.kind] * 0.45, (0.3 if big else 0.28) * a)
 		for d in s.decor:
-			var k: float = d.scale * 0.5
+			# Drawn by a size ladder (pebble < bush < rock < tower < tree);
+			# the blocking radius stays the Sim's.
+			var k: float = DECOR_PX[d.kind] / (FRAME_R[d.kind] * 2.0)
 			var tint: Color = DECOR_TINT.get(d.kind, Color.WHITE)
 			tint.a = thin[d]
 			var w := _sway(d.pos) if d.kind.begins_with("tree") else Vector2(0.0, 1.0)
@@ -1184,7 +1224,7 @@ func _make_scatter(s: Side) -> Array:
 		out.append({"kind": "scuff", "pos": c, "blobs": blobs})
 	var n_scuff := out.size()
 	var tries := 0
-	while out.size() < 9 + n_scuff and tries < 1200:
+	while out.size() < 4 + n_scuff and tries < 1200:
 		tries += 1
 		var p := Vector2(rng.randf_range(field.position.x, field.end.x), rng.randf_range(field.position.y, field.end.y))
 		if s.lane.distance_to(p) < Balance.PATH_WIDTH / 2.0 + 16.0:
@@ -1230,7 +1270,8 @@ func _draw_frame() -> void:
 			var x0: float = 0.0 if d.pos.x < Sim.WORLD.x / 2.0 else Sim.WORLD.x - 12.0
 			draw_rect(Rect2(x0, d.pos.y - 7.0, 12.0, 14.0), Color("2f5a23"))
 	for d in shown:
-		_shadow(self, d.pos + Vector2(4, 6) * d.r / 20.0, d.r * 0.9, 0.08 if d.hedge else 0.22)
+		_shadow(self, d.pos + Vector2(4, 6) * minf(d.r / 20.0, 1.5), d.r * 0.9,
+			0.08 if d.hedge else (0.3 if d.kind.begins_with("tree") else 0.22))
 	for d in shown:
 		var w := _sway(d.pos) if d.kind.begins_with("tree") else Vector2(0.0, 1.0)
 		_spr(self, tex[d.kind], d.pos, d.angle + w.x, d.scale * w.y, d.tint)
@@ -1292,7 +1333,7 @@ func _frame_clear(p: Vector2, r: float) -> bool:
 	for i in 8:
 		pts.append(p + Vector2.RIGHT.rotated(i * TAU / 8.0) * r * 0.85)
 	for q in pts:
-		if absf(q.y - 344.0) < 8.0:
+		if absf(q.y - 344.0) < 10.0:
 			return false
 		for s in sim.sides:
 			var lane_d: float = s.lane.distance_to(q)
@@ -1354,7 +1395,7 @@ func _make_frame() -> Array:
 	for c in cands:
 		var p: Vector2 = c[0]
 		var kind: String = ["tree_big", "tree_round", "tree_big"][rng.randi() % 3]
-		var it := _frame_item(rng, kind, p, rng.randf_range(0.36, 0.5))
+		var it := _frame_item(rng, kind, p, rng.randf_range(0.56, 0.62))
 		if c[1] >= 0.0:
 			# Pushed out until only its inner part shows.
 			p.x += (it.r * rng.randf_range(0.42, 0.6)) * (-1.0 if c[1] == 0.0 else 1.0)
@@ -1406,7 +1447,7 @@ func _make_frame() -> Array:
 	# 4. A few stones along the river banks.
 	for tries in 400:
 		var top := rng.randf() < 0.5
-		var p := Vector2(rng.randf_range(20.0, 1260.0), 344.0 + (-1.0 if top else 1.0) * rng.randf_range(12.0, 15.0))
+		var p := Vector2(rng.randf_range(20.0, 1260.0), 344.0 + (-1.0 if top else 1.0) * rng.randf_range(14.0, 17.0))
 		var it := _frame_item(rng, ["rock_a", "rock_c"][rng.randi() % 2], p, rng.randf_range(0.13, 0.18))
 		var near := 0
 		for o in out:
@@ -1480,7 +1521,7 @@ func _make_river() -> Array:
 			x = rng.randf_range(40.0, 1240.0)
 		used.append(x)
 		var top := i % 2 == 0
-		var base := Vector2(x, 344.0 + (-11.0 if top else 13.0))
+		var base := Vector2(x, 344.0 + (-13.0 if top else 15.0))
 		var blades := []
 		for k in rng.randi_range(4, 6):
 			var bx := (k - 2.5) * 3.2 + rng.randf_range(-1.0, 1.0)
@@ -1618,12 +1659,13 @@ func _draw_base(s: Side) -> void:
 	draw_circle(b, 30.0, Color(team.darkened(0.55), 0.9))
 	var keep: Texture2D = tex["hq_you" if s == me else "hq_foe"]
 	var bob := 1.0 + 0.012 * sin(anim * 1.7 + b.x)
-	_spr(self, keep, b + Vector2(0, -6), 0.0, 0.84 / PAINT_PX * bob)
+	# About 90px across: the keep out-ranks every tower.
+	_spr(self, keep, b + Vector2(0, -8), 0.0, 1.06 / PAINT_PX * bob)
 
 
-## Lives on a dark pill with a team rim at the foot of the keep.
+## Lives on a dark pill with a team rim under the keep.
 func _draw_lives(s: Side) -> void:
-	var b := s.base_pos() + Vector2(0, 22)
+	var b := s.base_pos() + Vector2(0, 36)
 	var team := Gfx.YOU if s == me else Gfx.FOE
 	var txt := str(s.lives)
 	var w := maxf(Gfx.width(txt, 22, Gfx.title_font) + 14.0, 30.0)
@@ -1646,41 +1688,107 @@ func _draw_tower(s: Side, t: Dictionary) -> void:
 	_tower_art(self, t.pos, t.type, 1.0, s == me, t.aim.angle() + PI / 2.0,
 		recoil, 1.0, t == selected_tower, 1.0, false, t.level)
 	if t.level > 1:
-		Gfx.pips(self, t.pos + Vector2(0, TOWER_R + 3.0), t.level, Balance.MAX_LEVEL, 3.0, 8.5)
+		Gfx.pips(self, t.pos + Vector2(0, RIM_OUT + 4.0), t.level, Balance.MAX_LEVEL, 3.0, 8.5)
 
 
 ## A tower as drawn on the field, on buttons and in the upgrade panel:
-## soft drop shadow, a thin team rim, the painted stone pad, and the type's
-## painted turret for its level, turned to `angle`.
+## soft drop shadow, a soft team glow, a dark outline, the level rim
+## (LEVEL_RIM), the painted stone pad, and the type's painted turret for
+## its level, turned to `angle`. On a Build card (`card`) there is no team
+## glow and the rim takes the type's accent color.
 func _tower_art(ci: CanvasItem, c: Vector2, type: String, k: float, ours: bool,
 		angle := 0.0, recoil := 0.0, alpha := 1.0, glow := false, dim := 1.0,
-		grey := false, level := 1) -> void:
+		grey := false, level := 1, card := false) -> void:
 	var g := "_grey" if grey else ""
-	var key := "%s_%d" % [type, clampi(level, 1, 3)]
-	var turret: Texture2D = tex[key + g] if grey and level <= 1 else tex[key]
+	var lv := clampi(level, 1, 3)
+	var key := "%s_%d" % [type, lv]
+	var turret: Texture2D = tex[key + g] if grey and lv <= 1 else tex[key]
 	var team := DISC_YOU if ours else DISC_FOE
+	var rim: Color = TURRET_ART[type].accent if card else LEVEL_RIM[lv - 1]
 	if grey:
 		team = team.lerp(Color(team.get_luminance(), team.get_luminance(), team.get_luminance()), 0.5)
+		rim = rim.lerp(Color(rim.get_luminance(), rim.get_luminance(), rim.get_luminance()), 0.5)
 	if alpha >= 1.0:
-		ci.draw_circle(c + Vector2(1.5, 4.0) * k, TOWER_R * k, Color(0, 0, 0, 0.26))
-		ci.draw_circle(c + Vector2(2.0, 6.0) * k, (TOWER_R + 1.0) * k, Color(0, 0, 0, 0.1))
+		ci.draw_circle(c + Vector2(1.5, 4.0) * k, (RIM_OUT + 1.0) * k, Color(0, 0, 0, 0.26), true, -1.0, true)
+		ci.draw_circle(c + Vector2(2.0, 6.0) * k, (RIM_OUT + 2.0) * k, Color(0, 0, 0, 0.1), true, -1.0, true)
 	if glow:
-		ci.draw_circle(c, (TOWER_R + 3.5) * k, Color(Gfx.GOLD, 0.95))
+		ci.draw_circle(c, (RIM_OUT + 5.0) * k, Color(Gfx.GOLD, 0.95), true, -1.0, true)
+	elif not card:
+		# Team glow: three soft bands fading out past the outline.
+		ci.draw_circle(c, (RIM_OUT + 6.5) * k, Color(team, 0.14 * alpha), true, -1.0, true)
+		ci.draw_circle(c, (RIM_OUT + 5.0) * k, Color(team, 0.3 * alpha), true, -1.0, true)
+		ci.draw_circle(c, (RIM_OUT + 3.8) * k, Color(team.lightened(0.12), 0.95 * alpha), true, -1.0, true)
 	var mod := Color(dim, dim, dim, alpha)
-	ci.draw_circle(c, TOWER_R * k, Color(DISC_EDGE * mod, alpha))
-	ci.draw_circle(c, (TOWER_R - 1.2) * k, Color(team * mod, alpha))
-	_spr(ci, tex["tower_base" + g], c, 0.0, k / PAINT_PX, mod)
+	if card:
+		# Build card: the bare turret on its type badge (drawn by the card).
+		var ct: Texture2D = tex["%s_1%s" % [type, g]]
+		_spr(ci, ct, c + Vector2(1.0, 2.0) * k, angle, turret_k[type + "_1"] * k / PAINT_PX,
+			Color(0, 0, 0, 0.3 * alpha))
+		_spr(ci, ct, c, angle, turret_k[type + "_1"] * k / PAINT_PX, mod)
+		return
+	ci.draw_circle(c, (RIM_OUT + 1.5) * k, Color(TOWER_OUTLINE * mod, alpha), true, -1.0, true)
+	ci.draw_circle(c, RIM_OUT * k, Color(rim * mod, alpha), true, -1.0, true)
+	# A thin dark line between the rim and the pad.
+	ci.draw_circle(c, (RIM_IN + 0.6) * k, Color(TOWER_OUTLINE * mod, alpha * 0.7), true, -1.0, true)
+	var base: Texture2D = tex["tower_base" + g]
+	_spr(ci, base, c, 0.0, k * RIM_IN * 2.0 / base.get_width(), mod)
 	var dir := Vector2.UP.rotated(angle)
+	var tk: float = turret_k[key] * LEVEL_STEP[lv - 1] * k / PAINT_PX
 	# The turret's own contact shadow on the pad.
-	_spr(ci, turret, c + Vector2(1.0, 2.0) * k, angle, k / PAINT_PX, Color(0, 0, 0, 0.3 * alpha))
-	_spr(ci, turret, c - dir * recoil * 2.5 * k, angle, (1.0 - recoil * 0.04) * k / PAINT_PX, mod)
+	_spr(ci, turret, c + Vector2(1.0, 2.0) * k, angle, tk, Color(0, 0, 0, 0.3 * alpha))
+	_spr(ci, turret, c - dir * recoil * 2.5 * k, angle, (1.0 - recoil * 0.04) * tk, mod)
 	if recoil > 0.55 and ci == self:
 		# 40ms muzzle flash.
-		var tip: Vector2 = c + dir * muzzle[key] * k
+		var tip: Vector2 = c + dir * muzzle[key] * LEVEL_STEP[lv - 1] * k
 		var f := (recoil - 0.55) / 0.45
 		var col := Color(0.75, 0.95, 1.0) if type == "frost" else Color(1.0, 0.82, 0.45)
 		ci.draw_circle(tip, (3.0 + 4.0 * f) * k, Color(col, 0.55 * f))
 		ci.draw_circle(tip, (1.5 + 2.0 * f) * k, Color(1, 1, 0.92, f))
+
+
+## Radius (world px) of the solid disc round a turret bitmap's centre: its
+## swivel plate, outline included.
+func _plate_radius(t: Texture2D) -> float:
+	var img := t.get_image()
+	if img.is_compressed():
+		img.decompress()
+	var c := img.get_size() / 2.0
+	var best := c.x
+	for i in 48:
+		var d := Vector2.RIGHT.rotated(i * TAU / 48.0)
+		var r := 0.0
+		while r < best:
+			var q := c + d * r
+			if q.x < 0 or q.y < 0 or q.x >= img.get_width() or q.y >= img.get_height() \
+					or img.get_pixelv(Vector2i(q)).a < 0.5:
+				break
+			r += 1.0
+		best = minf(best, r)
+	return maxf(best, 4.0) / PAINT_PX
+
+
+## Bronze turret art recolored to cool steel (#8A96A3 body, #C9D2DC
+## highlights), keeping its shading, so Gun and Cannon differ by material.
+func _steel(t: Texture2D) -> Texture2D:
+	var img := t.get_image()
+	if img.is_compressed():
+		img.decompress()
+	img.convert(Image.FORMAT_RGBA8)
+	var dark := Color("262c36")
+	var body := Color("8a96a3")
+	var hi := Color("ccd5df")
+	for y in img.get_height():
+		for x in img.get_width():
+			var p := img.get_pixel(x, y)
+			if p.a <= 0.0:
+				continue
+			var l := clampf((p.r * 0.299 + p.g * 0.587 + p.b * 0.114) * 1.1, 0.0, 1.0)
+			var s := dark.lerp(body, l / 0.5) if l < 0.5 else body.lerp(hi, (l - 0.5) / 0.5)
+			s = p.lerp(s, 0.88)
+			s.a = p.a
+			img.set_pixel(x, y, s)
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
 
 
 ## A troop as drawn on the field and on the Send cards: a soft shadow, the
@@ -2545,8 +2653,18 @@ func _paint_tower_button(b: Button, st: Dictionary, type: String) -> void:
 	var ox := floorf(maxf(0.0, r.size.x - TOWER_W) / 2.0)
 	r = Rect2(r.position.x + ox, r.position.y, r.size.x - ox * 2.0, r.size.y)
 	var icon_c := Vector2(r.position.x + 24, r.get_center().y + 2)
-	_tower_art(b, icon_c, type, 0.9, true, 0.0, 0.0, 1.0 if afford else 0.7, false, 1.0,
-		not afford)
+	# Type badge: the tower on a disc in its type's accent color (steel,
+	# bronze, ice, olive), so the four read apart at a glance, like the
+	# Send cards' units on their team discs.
+	var accent: Color = TURRET_ART[type].accent
+	if not afford:
+		accent = accent.lerp(Color(accent.get_luminance(), accent.get_luminance(), accent.get_luminance()), 0.5)
+	b.draw_circle(icon_c + Vector2(0, 1.5), 22.5, Color(0, 0, 0, 0.22))
+	b.draw_circle(icon_c, 22.0, accent)
+	b.draw_circle(icon_c, 18.5, accent.lightened(0.3))
+	b.draw_arc(icon_c, 21.0, 0, TAU, 36, TOWER_OUTLINE, 2.0, true)
+	_tower_art(b, icon_c, type, 0.8, true, 0.0, 0.0, 1.0 if afford else 0.75, false, 1.0,
+		not afford, 1, true)
 	var tx := r.position.x + 48
 	var name: String = Balance.TOWERS[type].name
 	var size := Gfx.fit_size(name, r.end.x - 7 - tx, 15, 14)
