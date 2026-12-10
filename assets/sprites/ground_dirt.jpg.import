@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c2fmeas6rmai7"
-path="res://.godot/imported/tower_base_you.png-a5445c26f9c5c76d7f43b597276940fa.ctex"
+uid="uid://cxpnyuq0ea0n0"
+path="res://.godot/imported/ground_dirt.jpg-15bf8b2cafa45e785f50d324e2423d0a.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sprites/tower_base_you.png"
-dest_files=["res://.godot/imported/tower_base_you.png-a5445c26f9c5c76d7f43b597276940fa.ctex"]
+source_file="res://assets/sprites/ground_dirt.jpg"
+dest_files=["res://.godot/imported/ground_dirt.jpg-15bf8b2cafa45e785f50d324e2423d0a.ctex"]
 
 [params]
 
@@ -23,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=false
+mipmaps/generate=true
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

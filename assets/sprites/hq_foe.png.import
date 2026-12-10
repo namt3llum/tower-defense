@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://btsdpvmk17rqt"
-path="res://.godot/imported/troop_knight.png-0737e37cfdc8f3597155988d0128a740.ctex"
+uid="uid://cbsdhpum4ovjn"
+path="res://.godot/imported/hq_foe.png-6cee74f396a91223e40b115cd2ecc65b.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sprites/troop_knight.png"
-dest_files=["res://.godot/imported/troop_knight.png-0737e37cfdc8f3597155988d0128a740.ctex"]
+source_file="res://assets/sprites/hq_foe.png"
+dest_files=["res://.godot/imported/hq_foe.png-6cee74f396a91223e40b115cd2ecc65b.ctex"]
 
 [params]
 
@@ -23,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=false
+mipmaps/generate=true
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

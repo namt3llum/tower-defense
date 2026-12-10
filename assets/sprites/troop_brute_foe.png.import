@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://fe2mlhai27ht"
-path="res://.godot/imported/cannon.png-0675bf9409c8d4e2545bd1ebc0570f92.ctex"
+uid="uid://du0gh6736hv8v"
+path="res://.godot/imported/troop_brute_foe.png-c241218ea72da50e0f9251b6029173e0.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sprites/cannon.png"
-dest_files=["res://.godot/imported/cannon.png-0675bf9409c8d4e2545bd1ebc0570f92.ctex"]
+source_file="res://assets/sprites/troop_brute_foe.png"
+dest_files=["res://.godot/imported/troop_brute_foe.png-c241218ea72da50e0f9251b6029173e0.ctex"]
 
 [params]
 

@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dwynrt5qp8lm6"
-path="res://.godot/imported/frost.png-50cbaf3c80c19a882966bfef51340adc.ctex"
+uid="uid://ior60rtx1w22"
+path="res://.godot/imported/hq_you.png-8bd66f2bd329832c81810c1ccc386b1d.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sprites/frost.png"
-dest_files=["res://.godot/imported/frost.png-50cbaf3c80c19a882966bfef51340adc.ctex"]
+source_file="res://assets/sprites/hq_you.png"
+dest_files=["res://.godot/imported/hq_you.png-8bd66f2bd329832c81810c1ccc386b1d.ctex"]
 
 [params]
 

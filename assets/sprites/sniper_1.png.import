@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cu4nh36j2pswi"
-path="res://.godot/imported/troop_brute.png-fbc5de9403e28e97d19d57327e3f8273.ctex"
+uid="uid://c7c4td43ykapb"
+path="res://.godot/imported/sniper_1.png-0bd08168f9d484d1893f8500748be8ec.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sprites/troop_brute.png"
-dest_files=["res://.godot/imported/troop_brute.png-fbc5de9403e28e97d19d57327e3f8273.ctex"]
+source_file="res://assets/sprites/sniper_1.png"
+dest_files=["res://.godot/imported/sniper_1.png-0bd08168f9d484d1893f8500748be8ec.ctex"]
 
 [params]
 
@@ -23,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=false
+mipmaps/generate=true
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

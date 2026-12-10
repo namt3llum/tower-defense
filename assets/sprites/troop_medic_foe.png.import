@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bvo5j6uvjocow"
-path="res://.godot/imported/troop_runner.png-210b241a454af5327830592ffdfa8d66.ctex"
+uid="uid://cg2v1c14qsvh2"
+path="res://.godot/imported/troop_medic_foe.png-4d7edbbc4b36ab08f4dddc25691aaf0d.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sprites/troop_runner.png"
-dest_files=["res://.godot/imported/troop_runner.png-210b241a454af5327830592ffdfa8d66.ctex"]
+source_file="res://assets/sprites/troop_medic_foe.png"
+dest_files=["res://.godot/imported/troop_medic_foe.png-4d7edbbc4b36ab08f4dddc25691aaf0d.ctex"]
 
 [params]
 
@@ -23,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=false
+mipmaps/generate=true
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

@@ -1,16 +1,24 @@
 shader_type canvas_item;
-// Battlefield ground: soft noise grass on both halves (enemy side warmer,
-// yellower), a small river between the halves, and a light vignette beyond
-// the 1280x720 world so wide and tall screens have no dead bands. Kept cheap for WebGL2 / GLES3.
+// Battlefield ground: the painted lawn on both halves (enemy side warmer,
+// yellower), a small river of painted water between the halves, and a
+// light vignette beyond the 1280x720 world so wide and tall screens have no
+// dead bands. Kept cheap for WebGL2 / GLES3: three texture reads at most.
 
 uniform vec2 origin = vec2(0.0);          // World position of this rect's top-left.
 uniform vec2 world = vec2(1280.0, 720.0);
 uniform float split = 344.0;              // River center line (world y).
-uniform vec3 foe_grass : source_color = vec3(0.42, 0.55, 0.26);
-uniform vec3 me_grass : source_color = vec3(0.32, 0.54, 0.29);
+uniform vec3 foe_grass : source_color = vec3(0.45, 0.56, 0.25);
+uniform vec3 me_grass : source_color = vec3(0.31, 0.54, 0.29);
 uniform vec3 water : source_color = vec3(0.24, 0.50, 0.66);
 uniform vec3 bank : source_color = vec3(0.42, 0.36, 0.25);
 uniform float desaturate = 0.0;
+uniform sampler2D grass_tex : source_color, repeat_enable, filter_linear_mipmap;
+uniform sampler2D water_tex : source_color, repeat_enable, filter_linear_mipmap;
+uniform float grass_tile = 300.0;         // World px per lawn tile.
+// Mean colors of the textures (after the lawn's desaturation), so each
+// half's lawn averages exactly its grass color and the paint gives detail.
+uniform vec3 grass_mean = vec3(0.353, 0.531, 0.261);
+uniform vec3 water_mean = vec3(0.256, 0.721, 0.787);
 
 varying vec2 wpos;
 
@@ -37,25 +45,23 @@ float noise(vec2 p) {
 
 void fragment() {
 	vec2 p = wpos;
-	float n = noise(p / 140.0) * 0.5 + noise(p / 46.0) * 0.32 + noise(p / 13.0) * 0.18;
 	bool top = p.y < split;
+	// Two reads of the painted lawn at different scales and turns, mixed by
+	// broad noise, so the tile never shows as a repeat.
+	vec2 q2 = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * p;
+	vec3 g1 = texture(grass_tex, p / grass_tile).rgb;
+	vec3 g2 = texture(grass_tex, q2 / (grass_tile * 0.83) + vec2(0.37, 0.71)).rgb;
+	float m = smoothstep(0.3, 0.7, noise(p / 210.0 + vec2(3.1, 7.7)));
+	vec3 col = mix(g1, g2, m);
+	// Each half's own lawn: tint toward its grass color, calmer than the
+	// raw paint so towers and troops stay the most contrasty thing.
 	vec3 base = top ? foe_grass : me_grass;
-	// The warm top lawn varies less on the dark side, so its shade never
-	// turns into brown, dead-looking turf.
-	vec3 col = base * (top ? 0.90 + 0.20 * n : 0.84 + 0.30 * n);
-	// Broad light and shade patches (120-200px), about +-6% with the light
-	// ones a touch warmer, so open lawns have depth without any detail
-	// competing with the towers. On top the shade is a plain -4% (same hue)
-	// and the light patches go a touch yellower, never browner.
+	float lum = dot(col, vec3(0.299, 0.587, 0.114));
+	col = mix(vec3(lum), col, 0.78);
+	col = (grass_mean + (col - grass_mean) * 0.7) / grass_mean * base;
+	// Broad light and shade patches (120-200px), the light ones warmer.
 	float lp = smoothstep(0.36, 0.64, noise(p / 170.0 + vec2(5.3, 1.7)));
-	col *= top ? mix(vec3(0.96), vec3(1.06, 1.07, 1.0), lp)
-		: mix(vec3(0.93, 0.93, 0.95), vec3(1.06, 1.08, 0.99), lp);
-	// Grass blade speckles: a few lighter and darker 3px cells.
-	float s = hash(floor(p / 3.0));
-	col *= s > 0.965 ? 1.09 : (s < 0.03 ? 0.92 : 1.0);
-	// Small clover patches.
-	float patch = smoothstep(0.62, 0.70, noise(p / 22.0 + 17.0));
-	col = mix(col, col * vec3(1.08, 1.12, 0.92), patch * 0.5);
+	col *= mix(vec3(0.94, 0.94, 0.96), vec3(1.06, 1.07, 0.98), lp);
 
 	// River between the halves, with muddy banks and a soft shadow.
 	float d = abs(p.y - split);
@@ -67,12 +73,17 @@ void fragment() {
 		col = bank * (0.9 + 0.2 * noise(p / 4.0));
 	}
 	if (d < bank_edge - 3.0) {
+		// Painted water drifting downstream, a second layer slower and
+		// turned, plus the old ripples and glints for motion.
+		vec3 w1 = texture(water_tex, vec2(p.x / 150.0 - TIME * 0.035, p.y / 150.0)).rgb;
+		vec3 w2 = texture(water_tex, vec2(p.y / 110.0 + 0.3, p.x / 110.0 - TIME * 0.02)).rgb;
+		vec3 w = mix(w1, w2, 0.4) / water_mean * water;
 		float ripple = sin(p.x * 0.09 - TIME * 1.6 + sin(p.y * 0.9) * 2.0);
-		vec3 w = water * (0.92 + 0.12 * noise(vec2(p.x / 18.0 - TIME * 0.6, p.y / 3.0)));
-		w += vec3(0.10, 0.12, 0.12) * smoothstep(0.85, 1.0, ripple) * (1.0 - d / bank_edge);
-		// Drifting glints: short bright dashes that slide downstream.
+		w += vec3(0.08, 0.10, 0.10) * smoothstep(0.85, 1.0, ripple) * (1.0 - d / bank_edge);
 		float glint = noise(vec2(p.x / 7.0 - TIME * 2.2, floor(p.y / 3.0) * 3.1));
-		w += vec3(0.16, 0.18, 0.18) * smoothstep(0.86, 0.95, glint) * (1.0 - d / bank_edge);
+		w += vec3(0.14, 0.16, 0.16) * smoothstep(0.86, 0.95, glint) * (1.0 - d / bank_edge);
+		// Darker toward the banks: depth.
+		w *= mix(0.8, 1.0, smoothstep(0.0, 6.0, bank_edge - 3.0 - d));
 		col = w;
 	}
 

@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b68wotm8f1mrj"
-path="res://.godot/imported/troop_swarm.png-9a39d5e35f71b7eb892c69767eb67321.ctex"
+uid="uid://diqo57ii5j27m"
+path="res://.godot/imported/ground_water.jpg-77ae92e90488ddc5b55fd539afc2616f.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sprites/troop_swarm.png"
-dest_files=["res://.godot/imported/troop_swarm.png-9a39d5e35f71b7eb892c69767eb67321.ctex"]
+source_file="res://assets/sprites/ground_water.jpg"
+dest_files=["res://.godot/imported/ground_water.jpg-77ae92e90488ddc5b55fd539afc2616f.ctex"]
 
 [params]
 
@@ -23,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=false
+mipmaps/generate=true
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

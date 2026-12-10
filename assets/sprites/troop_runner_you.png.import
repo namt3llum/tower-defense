@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://y0t6yokduj41"
-path="res://.godot/imported/base_tile.png-07aa0bf49dffd0092435982b5dea0556.ctex"
+uid="uid://c82q4anek0l1x"
+path="res://.godot/imported/troop_runner_you.png-40d962fa903fed9eaeb0428212f35f1c.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sprites/base_tile.png"
-dest_files=["res://.godot/imported/base_tile.png-07aa0bf49dffd0092435982b5dea0556.ctex"]
+source_file="res://assets/sprites/troop_runner_you.png"
+dest_files=["res://.godot/imported/troop_runner_you.png-40d962fa903fed9eaeb0428212f35f1c.ctex"]
 
 [params]
 

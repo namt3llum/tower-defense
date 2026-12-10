@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://byqwo0258o7v5"
-path="res://.godot/imported/sniper.png-6c3c0d509b31f59c6bbfada99ca6f70f.ctex"
+uid="uid://dwi4gij02rhai"
+path="res://.godot/imported/troop_medic_you.png-47337550ea80bc918822ab2a8f7795a6.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sprites/sniper.png"
-dest_files=["res://.godot/imported/sniper.png-6c3c0d509b31f59c6bbfada99ca6f70f.ctex"]
+source_file="res://assets/sprites/troop_medic_you.png"
+dest_files=["res://.godot/imported/troop_medic_you.png-47337550ea80bc918822ab2a8f7795a6.ctex"]
 
 [params]
 

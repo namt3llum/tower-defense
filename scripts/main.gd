@@ -2,7 +2,8 @@ extends Node2D
 ## Draws the game, handles touch/mouse input, sound and the HUD.
 ## All rules live in Sim (scripts/sim.gd); the computer is AIPlayer.
 ## Palette, fonts and small vector icons live in Gfx (scripts/gfx.gd).
-## Art and sounds are Kenney CC0 packs, fonts are SIL OFL; see CREDITS.md.
+## Battlefield art is hand-painted for this game (tools/process_painted.py),
+## the UI and sounds are Kenney CC0 packs, fonts are SIL OFL; see CREDITS.md.
 
 ## Seconds between AI decisions, and how well it plays (0..1).
 const DIFFICULTIES := {
@@ -11,56 +12,37 @@ const DIFFICULTIES := {
 	"Hard": {"think": 0.6, "skill": 1.0},
 }
 
-## Ground troops are tokens: a bright team-colored disc in a light rim
-## and a dark hairline (team at a glance, on grass or dirt), with the unit
-## drawn small enough on top that a solid band of team color shows around
-## it. The units are light, so they pop off the disc, and the type reads
-## from the figure: a tan scout with speed streaks (Runner), a steel
-## soldier with a shield (Knight), a white medic with a green badge, and a
-## light steel tank (Brute, the biggest token). A Swarm plane is its own
-## token: the plane in the team color, edged with the same light rim and
-## dark hairline as a disc, turned to its heading, so its silhouette reads
-## at any size and never looks like Medic's round "+" badge. Planes fly, so
-## their shadow falls further off. `disc` is only its size for HP bars.
-## Sprites are Kenney units baked by
-## tools/bake_troops.py. `scale` is the draw scale of the 160px bake, `disc`
-## the disc radius.
+## Troops are hand-painted sprites (tools/process_painted.py), baked
+## facing +x at PAINT_PX texels per world pixel, in a blue (_you) and a
+## red (_foe) copy. On the field each walks on a soft team ring (a thin
+## team-colored circle with a faint fill, like an RTS selection ring), so
+## the team reads at a glance while the painted figure stays the hero.
+## A Swarm plane needs no ring: the whole plane is in the team color.
+## `disc` is a troop's footprint radius: the ring, frost ring, HP bar and
+## crowd spacing all use it. `size` scales the painted sprite.
 const TROOP_ART := {
-	"runner": {"scale": 0.36, "disc": 16.0},
-	"swarm": {"scale": 0.165, "disc": 12.0},
-	"knight": {"scale": 0.4, "disc": 18.0},
-	"medic": {"scale": 0.38, "disc": 17.0},
-	"brute": {"scale": 0.21, "disc": 21.0},
+	"runner": {"size": 1.0, "disc": 16.0},
+	"swarm": {"size": 1.0, "disc": 12.0},
+	"knight": {"size": 1.0, "disc": 18.0},
+	"medic": {"size": 1.0, "disc": 17.0},
+	"brute": {"size": 1.0, "disc": 21.0},
 }
-## Token colors: a bright team fill inside a light rim and a dark hairline,
-## so the team pops off both grass and dirt and the light figure pops off
-## the fill.
-## Inner fill per type inside the team ring, so types tell apart at a glance.
-const TROOP_FILL := {
-	"runner": Color("ffe3b0"), "knight": Color("d9dee6"), "medic": Color("c4ecc9"),
-	"brute": Color("ffd5c8"), "swarm": Color("dfeaff"),
-}
-## Icon shade per type, so each figure stands off its pale fill.
-const TROOP_SHADE := {
-	"knight": Color(0.6, 0.64, 0.7), "brute": Color(0.82, 0.84, 0.88),
-	"runner": Color(0.95, 0.85, 0.78),
-	"medic": Color(0.9, 0.93, 0.95),
-}
+const PAINT_PX := 2.0       ## Texels per world pixel of the painted sprites.
 const DISC_YOU := Color("3d8bff")
 const DISC_FOE := Color("f0464e")
-const DISC_RIM := Color("f4f6fa")
 const DISC_EDGE := Color("10151f")
-## Towers are Kenney's: a round stone base set in a team-colored rim, and
-## the type's own turret on top, which turns toward its target (see
-## tools/bake_turrets.py). TOWER_R is the drawn radius of the rim, half of
-## Balance.TOWER_SPACING, so towers at the closest legal spacing just touch
-## and never overlap.
+## Towers: a painted stone pad set in a thin team-colored rim, and the
+## type's painted turret (one per level) on top, which turns toward its
+## target. TOWER_R is the drawn radius of the rim, half of
+## Balance.TOWER_SPACING, so towers at the closest legal spacing just touch.
 const TOWER_R := 22.0
-const TOWER_SCALE := 0.36
+## Painted decor is bright: a touch of shade so it sits in the lawn.
 const DECOR_TINT := {
-	"tree_big": Color(0.62, 0.68, 0.46), "tree_small": Color(0.66, 0.7, 0.48),
-	"bush": Color(0.68, 0.72, 0.5),
+	"tree_big": Color(0.9, 0.93, 0.86), "tree_round": Color(0.88, 0.9, 0.84),
+	"tree_small": Color(0.92, 0.95, 0.88), "bush": Color(0.86, 0.9, 0.82),
 }
+## Ground textures: world pixels per tile.
+const DIRT_TILE := 230.0
 
 ## Bottom tray layout, in UI pixels. The UI lives on its own CanvasLayer,
 ## scaled by `ui_k` so text stays readable when the window is smaller than
@@ -146,12 +128,13 @@ var music_slider: HSlider
 var sfx_slider: HSlider
 
 var tex := {}
+var muzzle := {}            ## Muzzle distance from the tower centre, per turret texture.
+var dirt_tex: CanvasTexture
 var sfx := {}
 var sfx_cooldown := {}
 var players: Array[AudioStreamPlayer] = []
 var music: AudioStreamPlayer
-var pebbles := {}           ## Path specks per side, rebuilt for each Sim.
-var pebbles_for: Sim
+var pebbles_for: Sim        ## The Sim the visual-only caches below were made for.
 var scatter := {}           ## Ground detail per side (visual only), rebuilt for each Sim.
 var frame_decor: Array = [] ## Trees, bushes and rocks framing the field (visual only).
 var path_fx := {}           ## Edge stones per side (visual only).
@@ -220,18 +203,27 @@ func _ready() -> void:
 
 
 func _load_assets() -> void:
-	for name in ["base_tile", "tower_base_you", "tower_base_foe", "gun", "cannon", "frost",
-			"sniper", "debris", "blast", "spark", "fire", "tree_big", "tree_small", "bush",
-			"rock_a", "rock_b", "rock_c",
-			"troop_runner", "troop_knight", "troop_medic", "troop_brute",
-			"troop_swarm", "troop_swarm_you", "troop_swarm_foe", "tree_round"]:
+	for name in ["tower_base", "debris", "blast", "spark", "fire", "tree_big", "tree_small", "bush",
+			"rock_a", "rock_b", "rock_c", "tree_round", "hq_you", "hq_foe"]:
 		tex[name] = load("res://assets/sprites/%s.png" % name)
-	# Upgrade tiers: gun_2, gun_3 and so on (see tools/bake_turrets.py).
+	for type in TROOP_ART:
+		for team in ["you", "foe"]:
+			tex["troop_%s_%s" % [type, team]] = load("res://assets/sprites/troop_%s_%s.png" % [type, team])
+	# Turrets per level: gun_1, gun_2, gun_3 and so on. The muzzle sits just
+	# inside the sprite's reach (it is cropped round the swivel centre).
 	for name in ["gun", "cannon", "frost", "sniper"]:
-		for lv in [2, 3]:
-			tex["%s_%d" % [name, lv]] = load("res://assets/sprites/%s_%d.png" % [name, lv])
+		for lv in [1, 2, 3]:
+			var t: Texture2D = load("res://assets/sprites/%s_%d.png" % [name, lv])
+			tex["%s_%d" % [name, lv]] = t
+			muzzle["%s_%d" % [name, lv]] = t.get_width() / 2.0 / PAINT_PX * 0.86
+	# Ground textures, repeating (the river and lawn sample them in the
+	# ground shader; the path draws world-anchored regions of the dirt).
+	dirt_tex = CanvasTexture.new()
+	dirt_tex.diffuse_texture = load("res://assets/sprites/ground_dirt.jpg")
+	dirt_tex.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+	dirt_tex.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	# Half-saturated copies for the Build cards you can't afford yet.
-	for name in ["tower_base_you", "gun", "cannon", "frost", "sniper"]:
+	for name in ["tower_base", "gun_1", "cannon_1", "frost_1", "sniper_1"]:
 		var img: Image = tex[name].get_image()
 		if img.is_compressed():
 			img.decompress()
@@ -266,6 +258,8 @@ func _build_ground() -> void:
 	ground.show_behind_parent = true
 	var mat := ShaderMaterial.new()
 	mat.shader = load("res://assets/shaders/ground.gdshader")
+	mat.set_shader_parameter("grass_tex", load("res://assets/sprites/ground_grass.jpg"))
+	mat.set_shader_parameter("water_tex", load("res://assets/sprites/ground_water.jpg"))
 	ground.material = mat
 	add_child(ground)
 	vignette = ColorRect.new()
@@ -997,7 +991,6 @@ func _on_game_over(winner: int) -> void:
 func _draw() -> void:
 	if pebbles_for != sim:
 		pebbles_for = sim
-		pebbles.clear()
 		scatter.clear()
 		path_fx.clear()
 		frame_decor = _make_frame()
@@ -1068,7 +1061,7 @@ func _draw() -> void:
 			var tint: Color = DECOR_TINT.get(d.kind, Color.WHITE)
 			tint.a = thin[d]
 			var w := _sway(d.pos) if d.kind.begins_with("tree") else Vector2(0.0, 1.0)
-			_spr(self, tex[d.kind], d.pos, d.angle + w.x, k * w.y, tint)
+			_spr(self, tex[d.kind], d.pos, sin(d.angle) * 0.25 + w.x, k * w.y, tint)
 	for s in sim.sides:
 		_draw_base(s)
 	# Towers back to front, so close neighbours overlap like real objects.
@@ -1093,9 +1086,7 @@ func _draw() -> void:
 	_draw_effects()
 	# Base numbers go over the troops, so they stay readable in a crowd.
 	for s in sim.sides:
-		var b := s.base_pos()
-		Gfx.text(self, Vector2(b.x, Gfx.baseline(b.y, 24, Gfx.title_font)), str(s.lives), 24,
-			Color.WHITE, Gfx.title_font, HORIZONTAL_ALIGNMENT_CENTER, 6)
+		_draw_lives(s)
 	for e in fx:
 		var k: float = e.t / e.life
 		match e.kind:
@@ -1124,76 +1115,58 @@ func _lane_rects(s: Side, grow: float) -> Array[Rect2]:
 	return out
 
 
+func _lane_layers(s: Side, layers: Array) -> void:
+	for layer in layers:
+		for r in _lane_rects(s, layer[0]):
+			draw_rect(r, layer[1])
+
+
 func _draw_lane(s: Side) -> void:
 	var half := Balance.PATH_WIDTH / 2.0
 	# Lanes are straight horizontal and vertical pieces, so each layer is a
 	# set of overlapping rectangles: shadow, edge, then a fill that gets
 	# lighter toward the middle (a soft inner shadow).
-	# Trodden grass along the path: a darker band, then the path's shadow.
-	for r in _lane_rects(s, half + 9.0):
-		draw_rect(r, Color(Color("3e6b2e"), 0.22))
-	for r in _lane_rects(s, half + 6.0):
-		draw_rect(r, Color(Color("3e6b2e"), 0.25))
-	for r in _lane_rects(s, half + 6.0):
-		draw_rect(Rect2(r.position + Vector2(0, 4), r.size), Color(0, 0, 0, 0.16))
-	var layers := [[half + 3.0, Color("7a4e25")], [half, Color("8f6235")]]
-	# The inner shadow fades in 1px steps, so it reads as a soft dip and
-	# never as stripes along the edges.
+	# Trodden grass along the path, then the path's shadow: one outline
+	# polygon each, so the see-through layers never double up at bends.
+	for poly in Geometry2D.offset_polyline(s.lane.points, half + 9.0, Geometry2D.JOIN_MITER, Geometry2D.END_SQUARE):
+		draw_colored_polygon(poly, Color(Color("3a4f1e"), 0.14))
+	for poly in Geometry2D.offset_polyline(s.lane.points, half + 5.0, Geometry2D.JOIN_MITER, Geometry2D.END_SQUARE):
+		draw_colored_polygon(_offset(poly, Vector2(0, 3)), Color(0, 0, 0, 0.16))
+	_lane_layers(s, [[half + 3.0, Color("6e4521")], [half + 1.0, Color("86592f")]])
+	# The painted dirt, world-anchored so the pieces join without seams.
+	# Drawn in 1px steps from dark at the edge to full in the middle (every
+	# step opaque, so overlaps at the bends never double up): a soft dip.
+	var k := dirt_tex.diffuse_texture.get_width() / DIRT_TILE
 	for i in 7:
 		var f := i / 6.0
-		layers.append([half - 1.0 - i, Color("a1733f").lerp(Color("b98a52"), 1.0 - pow(1.0 - f, 2.0))])
-	for layer in layers:
-		for r in _lane_rects(s, layer[0]):
-			draw_rect(r, layer[1])
-	if not pebbles.has(s.id):
-		pebbles[s.id] = _make_pebbles(s)
+		var shade := lerpf(0.66, 1.0, 1.0 - pow(1.0 - f, 2.0))
+		for r in _lane_rects(s, half - i):
+			draw_texture_rect_region(dirt_tex, r, Rect2(r.position * k, r.size * k),
+				Color(shade * 1.02, shade, shade * 0.97))
 	if not path_fx.has(s.id):
 		path_fx[s.id] = _make_path_fx(s)
-	# Specks, and a few small stones along the inner edges.
-	for p in pebbles[s.id]:
-		draw_circle(p.pos, p.r, p.c)
+	# A few small stones along the inner edges.
 	for st in path_fx[s.id].stones:
-		_spr(self, tex[st.tex], st.pos + Vector2(0.8, 1.2), st.angle, st.scale, Color(0, 0, 0, 0.12))
-		_spr(self, tex[st.tex], st.pos, st.angle, st.scale, Color(0.86, 0.76, 0.62, 0.65))
+		_spr(self, tex[st.tex], st.pos + Vector2(0.8, 1.2), st.angle, st.scale, Color(0, 0, 0, 0.18))
+		_spr(self, tex[st.tex], st.pos, st.angle, st.scale, Color(0.92, 0.86, 0.78))
 	_draw_spawn(s)
 
 
-## Purely visual ground detail, kept soft so units stay the most
-## contrasty thing on the field: lighter grass tufts, clover patches,
-## sprigs of tiny flowers (all drawn here: the Kenney pack has none) and a
-## few pebbles (Kenney's rocks, small). Placed off the path and away from the
-## base and the blocking decor. They sit under everything, so towers can
-## be built over them and they never hide units.
+## Purely visual ground detail on top of the painted lawn: worn, trodden
+## dirt on the inside of each bend, where walkers cut the corner, and a
+## few small painted pebbles. Placed off the path and away from the base
+## and the blocking decor. They sit under everything, so towers can be
+## built over them and they never hide units.
 func _draw_scatter(s: Side) -> void:
 	if not scatter.has(s.id):
 		scatter[s.id] = _make_scatter(s)
 	for d in scatter[s.id]:
-		match d.kind:
-			"scuff":
-				for c in d.blobs:
-					draw_circle(c[0], c[1], Color(Color("7a6a42"), 0.12))
-			"tuft":
-				for b in d.blades:
-					draw_colored_polygon(PackedVector2Array([b[0] + Vector2(1, 1), b[1] + Vector2(1, 1),
-						b[2] + Vector2(2, 1)]), Color(0, 0, 0, 0.1))
-				for b in d.blades:
-					draw_colored_polygon(b, d.color)
-			"clover":
-				for c in d.leaves:
-					draw_circle(c[0] + Vector2(0.8, 1.4), c[1], Color(0, 0, 0, 0.1))
-				for c in d.leaves:
-					draw_circle(c[0], c[1], d.color)
-					draw_circle(c[0] + Vector2(-0.6, -0.8), c[1] * 0.45, d.hi)
-			"flowers":
-				for f in d.dots:
-					draw_circle(f[0] + Vector2(0.6, 1.0), f[1] + 0.4, Color(0, 0, 0, 0.12))
-					draw_circle(f[0], f[1], f[2])
-					draw_circle(f[0], f[1] * 0.4, Color("f2c94c"))
-			"pebble":
-				_spr(self, tex[d.tex], d.pos + Vector2(1, 2), d.angle, d.scale, Color(0, 0, 0, 0.18))
-				_spr(self, tex[d.tex], d.pos, d.angle, d.scale, d.color)
-			_:
-				_spr(self, tex[d.kind], d.pos, d.angle, d.scale, d.color)
+		if d.kind == "scuff":
+			for c in d.blobs:
+				draw_circle(c[0], c[1], Color(Color("7a5a32"), 0.12))
+		else:
+			_spr(self, tex[d.tex], d.pos + Vector2(1, 2), d.angle, d.scale, Color(0, 0, 0, 0.2))
+			_spr(self, tex[d.tex], d.pos, d.angle, d.scale, d.color)
 
 
 func _make_scatter(s: Side) -> Array:
@@ -1201,11 +1174,6 @@ func _make_scatter(s: Side) -> Array:
 	rng.seed = sim.map_index * 31 + s.id * 7 + 3
 	var out := []
 	var field: Rect2 = s.field.grow(-14.0)
-	var foe_side := s == foe
-	# Light, fresh greens a step above each half's grass.
-	var tuft := Color("b4c04e") if foe_side else Color("8fcb4a")
-	# Worn, trodden dirt on the inside of each bend, where walkers cut the
-	# corner: a few overlapping faint blobs, so the edge stays soft.
 	var pts := s.lane.points
 	for i in range(1, pts.size() - 1):
 		var into := ((pts[i - 1] - pts[i]).normalized() + (pts[i + 1] - pts[i]).normalized()).normalized()
@@ -1216,7 +1184,7 @@ func _make_scatter(s: Side) -> Array:
 		out.append({"kind": "scuff", "pos": c, "blobs": blobs})
 	var n_scuff := out.size()
 	var tries := 0
-	while out.size() < 32 + n_scuff and tries < 1200:
+	while out.size() < 9 + n_scuff and tries < 1200:
 		tries += 1
 		var p := Vector2(rng.randf_range(field.position.x, field.end.x), rng.randf_range(field.position.y, field.end.y))
 		if s.lane.distance_to(p) < Balance.PATH_WIDTH / 2.0 + 16.0:
@@ -1228,55 +1196,17 @@ func _make_scatter(s: Side) -> Array:
 			if p.distance_to(d.pos) < d.radius + 14.0:
 				clear = false
 		for o in out:
-			if p.distance_to(o.pos) < 46.0:
+			if p.distance_to(o.pos) < 90.0:
 				clear = false
 		if not clear:
 			continue
-		var roll := rng.randf()
-		var item := {"pos": p, "angle": rng.randf() * TAU}
-		if roll < 0.45:
-			# A tuft of 3-5 blades, a little lighter than the grass.
-			item.kind = "tuft"
-			item.color = tuft.lightened(rng.randf_range(-0.04, 0.06))
-			item.blades = []
-			var n := rng.randi_range(4, 6)
-			for i in n:
-				var x := (i - (n - 1) / 2.0) * 4.5 + rng.randf_range(-0.9, 0.9)
-				var h := rng.randf_range(12.0, 18.0) * (1.0 - absf(x) * 0.033)
-				var lean := x * 0.55 + rng.randf_range(-1.8, 1.8)
-				var b0 := p + Vector2(x, 0)
-				item.blades.append(PackedVector2Array([b0 + Vector2(-2.5, 0), b0 + Vector2(2.5, 0),
-					b0 + Vector2(lean, -h)]))
-		elif roll < 0.7:
-			# A clover patch: a few round leaves, lighter than the grass.
-			item.kind = "clover"
-			item.color = tuft.darkened(0.24)
-			item.hi = Color(tuft.lightened(0.1), 0.45)
-			item.leaves = []
-			# A loose ring of leaves round a bare middle.
-			var n := rng.randi_range(5, 7)
-			var ring := rng.randf_range(7.0, 10.0)
-			for i in n:
-				var o := Vector2.RIGHT.rotated(i * TAU / n + rng.randf_range(-0.3, 0.3)) * ring * rng.randf_range(0.8, 1.1)
-				item.leaves.append([p + o, rng.randf_range(4.2, 5.8)])
-		elif roll < 0.88:
-			# Three to five tiny flowers, white or pale yellow.
-			item.kind = "flowers"
-			item.dots = []
-			var col := Color("f4f1e4") if rng.randf() < 0.6 else Color("f7e9a0")
-			for i in rng.randi_range(3, 5):
-				var o := Vector2(rng.randf_range(-12, 12), rng.randf_range(-8, 8))
-				item.dots.append([p + o, rng.randf_range(3.0, 3.8), Color(col, 0.9)])
-		else:
-			item.kind = "pebble"
-			item.tex = ["rock_a", "rock_c"][rng.randi() % 2]
-			item.scale = rng.randf_range(0.11, 0.15)
-			item.color = Color(0.78, 0.82, 0.8)
-		out.append(item)
+		out.append({"kind": "pebble", "pos": p, "angle": rng.randf_range(-0.3, 0.3),
+			"tex": ["rock_a", "rock_c"][rng.randi() % 2], "scale": rng.randf_range(0.11, 0.15),
+			"color": Color(0.9, 0.9, 0.86)})
 	return out
 
 
-## Framing greenery: clusters of Kenney trees, bushes and rocks that make
+## Framing greenery: clusters of painted trees, bushes and rocks that make
 ## the field look lush without getting in the way. They are purely visual,
 ## and every one sits only where nobody can build or walk: off the world
 ## (the margins wide and tall screens show), in the thin strips along the
@@ -1344,14 +1274,13 @@ const FRAME_R := {"tree_big": 64.0, "tree_round": 64.0, "tree_small": 31.0, "bus
 
 
 func _frame_item(rng: RandomNumberGenerator, kind: String, pos: Vector2, scale: float) -> Dictionary:
-	var tint: Color = DECOR_TINT.get(kind, Color(0.82, 0.86, 0.84))
-	if kind == "tree_round":
-		tint = Color(0.6, 0.66, 0.45)
+	var tint: Color = DECOR_TINT.get(kind, Color(0.9, 0.9, 0.88))
 	# Each half's greens lean toward its own grass.
 	if pos.y < Sim.WORLD.y / 2.0 and kind.begins_with("tree") or kind == "bush" and pos.y < 344.0:
-		tint = tint * Color(1.06, 1.0, 0.86)
+		tint = tint * Color(1.04, 1.0, 0.9)
 	tint = tint.lightened(rng.randf_range(-0.04, 0.05))
-	return {"kind": kind, "pos": pos, "scale": scale, "angle": rng.randf() * TAU,
+	# Painted art is lit from the top left: only a small turn, so the light agrees.
+	return {"kind": kind, "pos": pos, "scale": scale, "angle": rng.randf_range(-0.25, 0.25),
 		"r": FRAME_R[kind] * scale, "tint": tint, "hedge": false}
 
 
@@ -1450,7 +1379,7 @@ func _make_frame() -> Array:
 			if _frame_clear(sat.pos, sat.r) and _frame_spaced(out, sat, 0.75):
 				out.append(sat)
 				extra -= 1
-	# 3. A low hedge along the left and right world edges: dark Kenney
+	# 3. A low hedge along the left and right world edges: dark painted
 	# bushes packed in the 16px strip nobody can build on (towers at the
 	# edge simply draw over it), with gaps for the gates, the bases and the
 	# river, and a small tree crown poking out here and there.
@@ -1498,20 +1427,6 @@ func _frame_spaced(items: Array, it: Dictionary, k: float) -> bool:
 	return true
 
 
-func _make_pebbles(s: Side) -> Array:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = sim.map_index * 7 + s.id + 1
-	var out := []
-	for r in _lane_rects(s, Balance.PATH_WIDTH / 2.0 - 5.0):
-		var n := int(r.get_area() / 260.0)
-		for i in n:
-			var p := Vector2(rng.randf_range(r.position.x, r.end.x), rng.randf_range(r.position.y, r.end.y))
-			var dark := rng.randf() < 0.65
-			out.append({"pos": p, "r": rng.randf_range(1.0, 2.4),
-				"c": Color(0.42, 0.28, 0.14, 0.45) if dark else Color(0.86, 0.72, 0.5, 0.6)})
-	return out
-
-
 ## A few small stones along the path's inner edges. Visual only.
 func _make_path_fx(s: Side) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
@@ -1528,7 +1443,7 @@ func _make_path_fx(s: Side) -> Dictionary:
 			var side := -1.0 if rng.randf() < 0.5 else 1.0
 			stones.append({"pos": a + dir * d + dir.orthogonal() * side * (half - 6.0),
 				"tex": ["rock_a", "rock_c"][rng.randi() % 2], "scale": rng.randf_range(0.06, 0.085),
-				"angle": rng.randf() * TAU})
+				"angle": rng.randf_range(-0.4, 0.4)})
 			d += rng.randf_range(70.0, 130.0)
 	return {"stones": stones}
 
@@ -1687,30 +1602,37 @@ func _draw_spawn(s: Side) -> void:
 			txt, 16, Color.WHITE, Gfx.title_font, HORIZONTAL_ALIGNMENT_CENTER, 0)
 
 
-## Base: a stone keep on a team-colored pad, an HP ring and a team flag.
+## Base: the painted keep (its banners in the team color) on a dark
+## ground pad ringed by its HP: the ring empties as lives go and turns red
+## when low. The lives number sits on a pill at the keep's foot (drawn
+## later, over the troops; see _draw_lives).
 func _draw_base(s: Side) -> void:
 	var b := s.base_pos()
 	var team := Gfx.YOU if s == me else Gfx.FOE
-	_shadow(self, b + Vector2(4, 7), 34.0)
-	draw_circle(b, 36.0, Gfx.INK)
+	_shadow(self, b + Vector2(4, 8), 36.0, 0.3)
+	draw_circle(b, 36.0, Color(Gfx.INK, 0.85))
 	draw_arc(b, 33.0, 0, TAU, 48, Color(0, 0, 0, 0.45), 5.0, true)
 	var frac := clampf(float(s.lives) / Balance.START_LIVES, 0.0, 1.0)
 	var ring := team.lightened(0.15) if frac > 0.3 else Gfx.BAD
 	draw_arc(b, 33.0, -PI / 2.0, -PI / 2.0 + TAU * frac, 48, ring, 5.0, true)
-	draw_circle(b, 29.0, team.darkened(0.2))
-	_spr(self, tex.base_tile, b, 0.0, 0.42)
-	# Flag on the side away from the field edge.
-	var fx := 26.0 if b.x < Sim.WORLD.x / 2.0 else -26.0
-	var pole := b + Vector2(fx, -14)
-	draw_line(pole + Vector2(1, 2), pole + Vector2(1, -34), Color(0, 0, 0, 0.3), 3.0)
-	draw_line(pole, pole + Vector2(0, -36), Color("4a3a2a"), 3.0)
-	var top := pole + Vector2(0, -35)
-	var wave := sin(anim * 4.0 + b.x) * 2.0
-	var dir := 1.0 if fx > 0 else -1.0
-	var flag := PackedVector2Array([top, top + Vector2(22 * dir, 5 + wave), top + Vector2(0, 14)])
-	draw_colored_polygon(flag, team)
-	draw_polyline(PackedVector2Array([top, top + Vector2(22 * dir, 5 + wave), top + Vector2(0, 14)]),
-		team.darkened(0.35), 1.5, true)
+	draw_circle(b, 30.0, Color(team.darkened(0.55), 0.9))
+	var keep: Texture2D = tex["hq_you" if s == me else "hq_foe"]
+	var bob := 1.0 + 0.012 * sin(anim * 1.7 + b.x)
+	_spr(self, keep, b + Vector2(0, -6), 0.0, 0.84 / PAINT_PX * bob)
+
+
+## Lives on a dark pill with a team rim at the foot of the keep.
+func _draw_lives(s: Side) -> void:
+	var b := s.base_pos() + Vector2(0, 22)
+	var team := Gfx.YOU if s == me else Gfx.FOE
+	var txt := str(s.lives)
+	var w := maxf(Gfx.width(txt, 22, Gfx.title_font) + 14.0, 30.0)
+	var r := Rect2(b - Vector2(w / 2.0, 13.0), Vector2(w, 26.0))
+	Gfx.rounded(self, r.grow(3.0), Color(0, 0, 0, 0.35), 15)
+	Gfx.rounded(self, r.grow(2.0), team, 14)
+	Gfx.rounded(self, r, Color("1e2530"), 12)
+	Gfx.text(self, Vector2(b.x, Gfx.baseline(b.y, 22, Gfx.title_font)), txt, 22,
+		Color.WHITE, Gfx.title_font, HORIZONTAL_ALIGNMENT_CENTER, 0)
 
 
 func _draw_tower(s: Side, t: Dictionary) -> void:
@@ -1727,99 +1649,103 @@ func _draw_tower(s: Side, t: Dictionary) -> void:
 		Gfx.pips(self, t.pos + Vector2(0, TOWER_R + 3.0), t.level, Balance.MAX_LEVEL, 3.0, 8.5)
 
 
-## Muzzle distance from the tower center, per turret sprite.
-const MUZZLE := {"gun": 27.0, "cannon": 16.0, "frost": 12.0, "sniper": 28.0}
-
-
 ## A tower as drawn on the field, on buttons and in the upgrade panel:
-## soft drop shadow, Kenney stone base in its team rim, and the type's own
-## turret turned to `angle`.
+## soft drop shadow, a thin team rim, the painted stone pad, and the type's
+## painted turret for its level, turned to `angle`.
 func _tower_art(ci: CanvasItem, c: Vector2, type: String, k: float, ours: bool,
 		angle := 0.0, recoil := 0.0, alpha := 1.0, glow := false, dim := 1.0,
 		grey := false, level := 1) -> void:
 	var g := "_grey" if grey else ""
-	var turret: Texture2D = tex[type + g] if level <= 1 or grey else tex["%s_%d" % [type, mini(level, 3)]]
+	var key := "%s_%d" % [type, clampi(level, 1, 3)]
+	var turret: Texture2D = tex[key + g] if grey and level <= 1 else tex[key]
+	var team := DISC_YOU if ours else DISC_FOE
+	if grey:
+		team = team.lerp(Color(team.get_luminance(), team.get_luminance(), team.get_luminance()), 0.5)
 	if alpha >= 1.0:
-		ci.draw_circle(c + Vector2(1.0, 3.5) * k, TOWER_R * k, Color(0, 0, 0, 0.3))
-		ci.draw_circle(c + Vector2(1.5, 5.0) * k, TOWER_R * k, Color(0, 0, 0, 0.12))
+		ci.draw_circle(c + Vector2(1.5, 4.0) * k, TOWER_R * k, Color(0, 0, 0, 0.26))
+		ci.draw_circle(c + Vector2(2.0, 6.0) * k, (TOWER_R + 1.0) * k, Color(0, 0, 0, 0.1))
 	if glow:
 		ci.draw_circle(c, (TOWER_R + 3.5) * k, Color(Gfx.GOLD, 0.95))
 	var mod := Color(dim, dim, dim, alpha)
-	_spr(ci, tex[("tower_base_you" if ours else "tower_base_foe") + g], c, 0.0, TOWER_SCALE * k, mod)
+	ci.draw_circle(c, TOWER_R * k, Color(DISC_EDGE * mod, alpha))
+	ci.draw_circle(c, (TOWER_R - 1.2) * k, Color(team * mod, alpha))
+	_spr(ci, tex["tower_base" + g], c, 0.0, k / PAINT_PX, mod)
 	var dir := Vector2.UP.rotated(angle)
-	_spr(ci, turret, c - dir * recoil * 3.0 * k, angle, (TOWER_SCALE - recoil * 0.015) * k, mod)
-	if type == "frost" and level < 3:
-		# A little ice crystal on the cap.
-		for i in 3:
-			var d := Vector2.UP.rotated(angle + i * PI / 3.0) * 6.0 * k
-			ci.draw_line(c - d, c + d, Color(1, 1, 1, 0.95 * alpha * dim), 2.0 * k, true)
-		ci.draw_circle(c, 2.0 * k, Color(1, 1, 1, alpha * dim))
+	# The turret's own contact shadow on the pad.
+	_spr(ci, turret, c + Vector2(1.0, 2.0) * k, angle, k / PAINT_PX, Color(0, 0, 0, 0.3 * alpha))
+	_spr(ci, turret, c - dir * recoil * 2.5 * k, angle, (1.0 - recoil * 0.04) * k / PAINT_PX, mod)
 	if recoil > 0.55 and ci == self:
 		# 40ms muzzle flash.
-		var tip: Vector2 = c + dir * MUZZLE[type] * k
+		var tip: Vector2 = c + dir * muzzle[key] * k
 		var f := (recoil - 0.55) / 0.45
-		var col := Color(0.75, 0.95, 1.0) if type == "frost" else Color(1.0, 0.9, 0.5)
+		var col := Color(0.75, 0.95, 1.0) if type == "frost" else Color(1.0, 0.82, 0.45)
 		ci.draw_circle(tip, (3.0 + 4.0 * f) * k, Color(col, 0.55 * f))
-		ci.draw_circle(tip, (1.5 + 2.0 * f) * k, Color(1, 1, 0.95, f))
+		ci.draw_circle(tip, (1.5 + 2.0 * f) * k, Color(1, 1, 0.92, f))
 
 
-## A troop as drawn on the field and on the summon buttons: a soft shadow,
-## the team disc with a light rim, then the unit facing `angle`, plus its
-## type's extra (Runner streaks, Knight shield, Medic badge). On the field a
-## Swarm plane flies without a disc: a swept-wing jet in the team color with
-## a short contrail, its shadow falling further off. On the Send card it sits
-## on the team disc like every other token.
+## A troop as drawn on the field and on the Send cards: a soft shadow, the
+## team ring on the ground, then the painted unit facing `angle`, with a
+## little code animation when `moving`: walkers bob and sway, the tank's
+## treads wobble, a plane banks and trails a short contrail (its shadow
+## falls further off, as it flies). `ph` phases the animation per troop.
 func _troop_art(ci: CanvasItem, pos: Vector2, type: String, ours: bool, angle: float,
-		k := 1.0, mod := Color.WHITE, alpha := 1.0, moving := false, card := false) -> void:
+		k := 1.0, mod := Color.WHITE, alpha := 1.0, moving := false, card := false, ph := 0.0) -> void:
 	var art: Dictionary = TROOP_ART[type]
 	var r: float = art.disc * k
-	var t: Texture2D = tex["troop_" + type]
-	var sc: float = art.scale * k
+	var t: Texture2D = tex["troop_%s_%s" % [type, "you" if ours else "foe"]]
+	var sc: float = art.size * k / PAINT_PX
 	var heading := Vector2.RIGHT.rotated(angle)
 	var team := DISC_YOU if ours else DISC_FOE
-	if type == "swarm":
-		if not card:
-			t = tex["troop_swarm_" + ("you" if ours else "foe")]
-			if moving:
-				var tail := pos - heading * 10.0 * k
-				ci.draw_line(tail, tail - heading * 10.0 * k, Color(1, 1, 1, 0.5 * alpha), 3.0 * k, true)
-				ci.draw_line(tail, tail - heading * 9.0 * k, Color(1, 1, 1, 0.7 * alpha), 1.0, true)
-			_spr(ci, t, pos + Vector2(4, 8) * k, angle, sc, Color(0, 0, 0, 0.22 * alpha))
-			_spr(ci, t, pos, angle, sc, Color(mod, mod.a * alpha))
-			return
-		# Card: the runner-sized disc with a light 20px plane on it.
-		r = TROOP_ART.runner.disc * k
-		sc = 0.2 * k
-	ci.draw_circle(pos + Vector2(1.5, 4) * k, r + 2.0 * k, Color(0, 0, 0, 0.14 * alpha))
-	ci.draw_circle(pos + Vector2(1, 2.5) * k, r + 0.5 * k, Color(0, 0, 0, 0.3 * alpha))
-	var fill: Color = TROOP_FILL.get(type, Color.WHITE)
-	ci.draw_circle(pos, r, Color(DISC_EDGE, alpha))
-	ci.draw_circle(pos, r - 1.2 * k, Color(team.darkened(0.12), alpha))
-	ci.draw_circle(pos + Vector2(0, -0.8) * k, r - 1.8 * k, Color(team, alpha))
-	ci.draw_circle(pos, r - 4.8 * k, Color(DISC_EDGE, 0.6 * alpha))
-	ci.draw_circle(pos, r - 5.4 * k, Color(fill.darkened(0.12), alpha))
-	ci.draw_circle(pos + Vector2(0, -1.0) * k, r - 6.0 * k, Color(fill, alpha))
-	if type == "runner" and moving:
-		# Speed streaks trailing behind.
-		var side := heading.orthogonal()
-		for o in [-5.0, 0.0, 5.0]:
-			var a: Vector2 = pos - heading * (r + 2.0) + side * o * k
-			ci.draw_line(a, a - heading * (8.0 - absf(o) * 0.6) * k, Color(1, 1, 1, 0.75 * alpha), 2.0 * k, true)
-	var shade: Color = TROOP_SHADE.get(type, Color.WHITE)
-	_spr(ci, t, pos, angle, sc * 1.08, Color(mod * shade, mod.a * alpha))
-	if type == "knight":
-		# A round steel shield with a gold boss on the leading shoulder.
-		var sh := pos + (heading * 3.0 + heading.orthogonal() * 6.0) * k
-		ci.draw_circle(sh, 5.5 * k, Color(Gfx.INK, alpha))
-		ci.draw_circle(sh, 4.2 * k, Color(Color("e3e9f1") * mod, alpha))
-		ci.draw_circle(sh, 1.8 * k, Color(Gfx.GOLD * mod, alpha))
-	elif type == "medic":
-		# Medic badge: a white cross on green, the heal color.
-		var m: Vector2 = pos + Vector2(8, -9) * k
-		ci.draw_circle(m, 6.8 * k, Color(Gfx.INK, alpha))
-		ci.draw_circle(m, 5.4 * k, Color(Color("2fbf71") * mod, alpha))
-		ci.draw_rect(Rect2(m - Vector2(3.6, 1.2) * k, Vector2(7.2, 2.4) * k), Color(1, 1, 1, alpha))
-		ci.draw_rect(Rect2(m - Vector2(1.2, 3.6) * k, Vector2(2.4, 7.2) * k), Color(1, 1, 1, alpha))
+	var turn := 0.0
+	var sx := 1.0
+	var sy := 1.0
+	var off := Vector2.ZERO
+	if moving:
+		var ta := anim + ph
+		match type:
+			"runner", "knight", "medic":
+				# Step rhythm: a sway of the shoulders and a small bounce.
+				var fast := 13.0 if type == "runner" else 9.0
+				turn = sin(ta * fast) * 0.07
+				sx = 1.0 + 0.03 * absf(sin(ta * fast))
+				sy = sx
+			"brute":
+				# Treads: a quick shiver and a slow rock.
+				turn = sin(ta * 23.0) * 0.012 + sin(ta * 2.3) * 0.02
+				off = heading.orthogonal() * sin(ta * 31.0) * 0.35 * k
+			"swarm":
+				# Banking: the wings foreshorten as the plane rolls.
+				sy = 0.86 + 0.14 * cos(ta * 2.2)
+	if type == "swarm" and not card:
+		if moving:
+			var tail := pos - heading * 9.0 * k
+			ci.draw_line(tail, tail - heading * 8.0 * k, Color(1, 1, 1, 0.3 * alpha), 2.5 * k, true)
+		_spr_xy(ci, t, pos + Vector2(5, 10) * k, angle + turn, sc * sx, sc * sy, Color(0, 0, 0, 0.2 * alpha))
+		_spr_xy(ci, t, pos, angle + turn, sc * sx, sc * sy, Color(mod, mod.a * alpha))
+		return
+	if card:
+		# Send card: the unit on a soft team-colored disc.
+		ci.draw_circle(pos + Vector2(0, 1.5) * k, r * 1.08, Color(0, 0, 0, 0.2 * alpha))
+		ci.draw_circle(pos, r * 1.05, Color(Color("dfeafb"), alpha))
+		ci.draw_arc(pos, r * 1.05 - 1.2 * k, 0, TAU, 32, Color(team, alpha), 2.4 * k, true)
+		sc *= 1.05 if type != "swarm" else 1.15
+	else:
+		ci.draw_set_transform(pos + Vector2(2.0, 4.5) * k, 0.0, Vector2(1.0, 0.7))
+		ci.draw_circle(Vector2.ZERO, r * 0.95, Color(0, 0, 0, 0.26 * alpha))
+		ci.draw_set_transform(Vector2.ZERO)
+		# Team ring on the ground: a faint fill and a crisp ring with a dark edge.
+		ci.draw_circle(pos, r, Color(team, 0.2 * alpha))
+		ci.draw_arc(pos, r - 1.2 * k, 0, TAU, 32, Color(DISC_EDGE, 0.55 * alpha), 4.5 * k, true)
+		ci.draw_arc(pos, r - 1.2 * k, 0, TAU, 32, Color(team.lightened(0.08), alpha), 2.6 * k, true)
+		if type == "runner" and moving:
+			# Speed streaks trailing behind.
+			var side := heading.orthogonal()
+			for o in [-5.0, 0.0, 5.0]:
+				var a: Vector2 = pos - heading * (r + 2.0) + side * o * k
+				ci.draw_line(a, a - heading * (8.0 - absf(o) * 0.6) * k, Color(1, 1, 1, 0.6 * alpha), 2.0 * k, true)
+		# The figure's own contact shadow.
+		_spr_xy(ci, t, pos + off + Vector2(1.0, 2.0) * k, angle + turn, sc * sx, sc * sy, Color(0, 0, 0, 0.3 * alpha))
+	_spr_xy(ci, t, pos + off, angle + turn, sc * sx, sc * sy, Color(mod, mod.a * alpha))
 
 
 ## Visual-only data for a troop (never read by the sim), made once, front
@@ -2067,9 +1993,6 @@ func _draw_troop(s: Side, t: Dictionary) -> void:
 	# some of that back so they stay big enough to name at a glance.
 	var boost := clampf(1.0 / px_scale, 1.0, 1.2)
 	var r: float = maxf(art.disc, 12.0) * boost
-	# A tiny bob for walkers.
-	if t.type in ["knight", "medic", "runner"]:
-		pos.y += sin(anim * 11.0 + t.vis.ph) * 1.0
 	var c := Color.WHITE
 	if t.slow_time > 0.0:
 		c = Color(0.7, 0.92, 1.0)
@@ -2094,10 +2017,8 @@ func _draw_troop(s: Side, t: Dictionary) -> void:
 		fade *= 0.8
 	if plane and t.vis.get("over", false):
 		fade *= 0.75
-	_troop_art(self, pos, t.type, ours, heading.angle() + t.vis.tilt, k, c, alpha * fade, true)
-	if flash > 0.0 and not plane:
-		# The whole token blinks white, fading over 0.1s.
-		draw_circle(pos, art.disc * k, Color(1, 1, 1, 0.45 * clampf(flash / 0.1, 0.0, 1.0) * alpha * fade))
+	_troop_art(self, pos, t.type, ours, heading.angle() + t.vis.tilt, k, c, alpha * fade, true,
+		false, t.vis.ph)
 	if alpha < 1.0:
 		return
 	if plane and t.vis.get("grouped", false):
@@ -2262,6 +2183,13 @@ func _spot_reason(pos: Vector2) -> String:
 func _spr(ci: CanvasItem, t: Texture2D, pos: Vector2, angle: float, scale: float,
 		mod := Color.WHITE) -> void:
 	ci.draw_set_transform(pos, angle, Vector2(scale, scale))
+	ci.draw_texture(t, -t.get_size() / 2.0, mod)
+	ci.draw_set_transform(Vector2.ZERO)
+
+
+func _spr_xy(ci: CanvasItem, t: Texture2D, pos: Vector2, angle: float, sx: float, sy: float,
+		mod := Color.WHITE) -> void:
+	ci.draw_set_transform(pos, angle, Vector2(sx, sy))
 	ci.draw_texture(t, -t.get_size() / 2.0, mod)
 	ci.draw_set_transform(Vector2.ZERO)
 
