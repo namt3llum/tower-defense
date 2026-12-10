@@ -29,16 +29,22 @@ const TROOP_ART := {
 }
 const PAINT_PX := 2.0       ## Texels per world pixel of the painted sprites.
 const DISC_YOU := Color("3d8bff")
-const DISC_FOE := Color("f0464e")
+const DISC_FOE := Color("ff5a63")  ## Light enough to read on the orange path.
 const DISC_EDGE := Color("10151f")
 ## Towers: a soft team-colored glow, a dark outline, a level rim (steel,
-## bronze, gold), the painted stone pad, and the type's painted turret for
-## its level on top, which turns toward its target. TOWER_R is half of
+## bronze, gold), a sloped stone skirt and the raised painted stone pad
+## face, and the type's painted turret for its level on top, which turns
+## toward its target. TOWER_R is half of
 ## Balance.TOWER_SPACING: the rim's outer edge sits a pixel past it, so
 ## towers at the closest legal spacing just overlap their outlines.
 const TOWER_R := 22.0
 const RIM_OUT := 23.0       ## Outer radius of the level rim...
-const RIM_IN := 19.5        ## ...and inner (the pad shows inside it).
+const RIM_BAND := 20.0      ## ...and inner; then the pad's sloped skirt...
+const RIM_IN := 16.0        ## ...down to its raised face.
+## The pad face is a mid stone grey (darker than the pale painted stone),
+## so the turret, not the pad, is the brightest thing on the tower.
+const PAD_FACE := Color("8e9296")
+const PAD_SKIRT := Color("6a6e74")
 const TOWER_OUTLINE := Color("1b2230")
 ## Turret art per type: one PNG per level (res://assets/sprites/NAME.png),
 ## each centred on its swivel mount (tools/process_painted.py), with the
@@ -47,13 +53,16 @@ const TOWER_OUTLINE := Color("1b2230")
 ## never reads as the bronze Cannon). "accent" backs the Build card icon
 ## (its inner disc is the accent lightened, or "badge" when given).
 ## "reach" (world px, Lv1) is how far the barrel tip may reach from the
-## pivot: past the level rim (RIM_OUT) by a few px, longest for the Sniper.
+## pivot: the Gun short and stubby (24, inside the rim), the others past
+## the level rim (RIM_OUT) by a few px, longest for the Sniper.
+## "fit" scales single levels further (Frost L1's mount is small next to
+## its long crystal).
 const TURRET_ART := {
-	"gun": {"files": ["gun_1", "gun_2", "gun_3"], "steel": true, "accent": Color("8a96a3"), "reach": 29.0},
+	"gun": {"files": ["gun_1", "gun_2", "gun_3"], "steel": true, "accent": Color("8a96a3"), "reach": 24.0},
 	"cannon": {"files": ["cannon_1", "cannon_2", "cannon_3"], "steel": false, "accent": Color("b8742e"),
 		"reach": 29.0},
 	"frost": {"files": ["frost_1", "frost_2", "frost_3"], "steel": false, "accent": Color("5bc8e8"),
-		"reach": 31.0, "badge": Color("2c7194")},
+		"reach": 31.0, "badge": Color("2c7194"), "fit": [1.1, 1.0, 1.0]},
 	"sniper": {"files": ["sniper_1", "sniper_2", "sniper_3"], "steel": false, "accent": Color("6b7b4a"),
 		"reach": 33.0},
 }
@@ -61,10 +70,10 @@ const TURRET_ART := {
 ## at most "reach" from the pivot, and the mount (outline included) at most
 ## TURRET_PLATE radius, so it sits on the pad inside the level rim. Then
 ## each level is drawn a step bigger (the art itself grows too).
-const TURRET_PLATE := 16.5
+const TURRET_PLATE := 19.0
 const CARD_TURRET := 52.0   ## Build card: turret length (tip to mount back) at k = 1.
 const LEVEL_STEP := [1.0, 1.06, 1.12]
-const LEVEL_RIM := [Color("9aa3b2"), Color("c58b4a"), Color("f2c94c")]
+const LEVEL_RIM := [Color("8a93a1"), Color("c58b4a"), Color("f2c94c")]
 ## Painted decor is bright: a touch of shade so it sits in the lawn.
 const DECOR_TINT := {
 	"tree_big": Color(0.9, 0.93, 0.86), "tree_round": Color(0.88, 0.9, 0.84),
@@ -164,6 +173,7 @@ var sfx_slider: HSlider
 var tex := {}
 var muzzle := {}            ## Muzzle distance from the tower centre at Lv1 size, per turret texture.
 var mount_r := {}           ## Drawn reach behind the pivot per turret texture (world px).
+var pad_tint := Color.WHITE ## Modulate taking the painted pad's mean color to PAD_FACE.
 var turret_k := {}          ## Draw scale per turret texture (see TURRET_ART reach), times 1 / PAINT_PX.
 var dirt_tex: CanvasTexture
 var sfx := {}
@@ -245,6 +255,19 @@ func _load_assets() -> void:
 	for type in TROOP_ART:
 		for team in ["you", "foe"]:
 			tex["troop_%s_%s" % [type, team]] = load("res://assets/sprites/troop_%s_%s.png" % [type, team])
+	var bimg: Image = tex.tower_base.get_image()
+	if bimg.is_compressed():
+		bimg.decompress()
+	var sum := Vector3.ZERO
+	var n := 0.0
+	for y in range(0, bimg.get_height(), 2):
+		for x in range(0, bimg.get_width(), 2):
+			var p := bimg.get_pixel(x, y)
+			if p.a > 0.8:
+				sum += Vector3(p.r, p.g, p.b)
+				n += 1.0
+	sum /= maxf(n, 1.0)
+	pad_tint = Color(PAD_FACE.r / sum.x, PAD_FACE.g / sum.y, PAD_FACE.b / sum.z)
 	# Turrets per level, stored as gun_1, gun_2 ... whatever their file. The
 	# bitmap is centred on the swivel; the muzzle sits just inside its reach.
 	for type in TURRET_ART:
@@ -256,7 +279,8 @@ func _load_assets() -> void:
 				t = _steel(t)
 			tex[key] = t
 			var w := t.get_width() / PAINT_PX
-			turret_k[key] = minf(art.reach / (w / 2.0), TURRET_PLATE / _plate_radius(t))
+			turret_k[key] = minf(art.reach / (w / 2.0), TURRET_PLATE / _plate_radius(t)) \
+				* art.get("fit", [1.0, 1.0, 1.0])[lv - 1]
 			muzzle[key] = _muzzle_reach(t) * turret_k[key]
 			var timg := t.get_image()
 			if timg.is_compressed():
@@ -1122,8 +1146,16 @@ func _draw() -> void:
 		for t in s.towers:
 			towers.append([s, t])
 	towers.sort_custom(func(a, b): return a[1].pos.y < b[1].pos.y)
+	# All pads first, then all turrets back to front, so a long barrel
+	# swings over a close neighbour's pad but never under it; the level
+	# pips last, so no barrel hides them.
 	for pair in towers:
-		_draw_tower(pair[0], pair[1])
+		_draw_tower(pair[0], pair[1], 1)
+	for pair in towers:
+		_draw_tower(pair[0], pair[1], 2, _crowd_k(pair[1], towers))
+	for pair in towers:
+		if pair[1].level > 1:
+			Gfx.pips(self, pair[1].pos + Vector2(0, RIM_OUT + 4.0), pair[1].level, Balance.MAX_LEVEL, 3.0, 8.5)
 	# Ground troops, then the planes flying over them.
 	# Within a lane the troop furthest along is drawn last, so a column
 	# reads front to back like a marching line.
@@ -1689,28 +1721,40 @@ func _draw_lives(s: Side) -> void:
 		Color.WHITE, Gfx.title_font, HORIZONTAL_ALIGNMENT_CENTER, 0)
 
 
-func _draw_tower(s: Side, t: Dictionary) -> void:
+## Turret scale for a tower with a close neighbour: at the closest legal
+## spacing the turret is drawn 0.9x, so barrels overlap neighbours less.
+func _crowd_k(t: Dictionary, towers: Array) -> float:
+	var d := INF
+	for pair in towers:
+		if pair[1] != t:
+			d = minf(d, t.pos.distance_to(pair[1].pos))
+	return lerpf(0.9, 1.0, clampf((d - Balance.TOWER_SPACING) / 12.0, 0.0, 1.0))
+
+
+## A tower on the field: `part` 1 is the pad (and range ring), 2 the
+## turret, scaled by `tk` (see _crowd_k).
+func _draw_tower(s: Side, t: Dictionary, part: int, tk := 1.0) -> void:
 	var spec := Balance.tower_stats(t.type, t.level)
-	if t == selected_tower:
+	if t == selected_tower and part == 1:
 		draw_circle(t.pos, spec.range, Color(1, 1, 1, 0.1))
 		draw_arc(t.pos, spec.range, 0, TAU, 72, Color(1, 1, 1, 0.7), 2.0, true)
 	# Recoil: the turret kicks back a touch right after firing.
 	var spec_cd: float = spec.cooldown
 	var recoil := clampf((t.cooldown - spec_cd + 0.12) / 0.12, 0.0, 1.0)
 	_tower_art(self, t.pos, t.type, 1.0, s == me, t.aim.angle() + PI / 2.0,
-		recoil, 1.0, t == selected_tower, 1.0, false, t.level)
-	if t.level > 1:
-		Gfx.pips(self, t.pos + Vector2(0, RIM_OUT + 4.0), t.level, Balance.MAX_LEVEL, 3.0, 8.5)
+		recoil, 1.0, t == selected_tower, 1.0, false, t.level, false, part, tk)
 
 
 ## A tower as drawn on the field, on buttons and in the upgrade panel:
 ## soft drop shadow, a soft team glow, a dark outline, the level rim
-## (LEVEL_RIM), the painted stone pad, and the type's painted turret for
-## its level, turned to `angle`. On a Build card (`card`) there is no team
-## glow and the rim takes the type's accent color.
+## (LEVEL_RIM), the sloped skirt and raised face of the stone pad, and the
+## type's painted turret for its level, turned to `angle` (a Lv3 turret
+## wears a gold cap ring). On a Build card (`card`) there is no pad: the
+## bare turret on the card's badge. `part`: 0 all, 1 pad only, 2 turret
+## only (scaled by `tscale`).
 func _tower_art(ci: CanvasItem, c: Vector2, type: String, k: float, ours: bool,
 		angle := 0.0, recoil := 0.0, alpha := 1.0, glow := false, dim := 1.0,
-		grey := false, level := 1, card := false) -> void:
+		grey := false, level := 1, card := false, part := 0, tscale := 1.0) -> void:
 	var g := "_grey" if grey else ""
 	var lv := clampi(level, 1, 3)
 	var key := "%s_%d" % [type, lv]
@@ -1720,6 +1764,10 @@ func _tower_art(ci: CanvasItem, c: Vector2, type: String, k: float, ours: bool,
 	if grey:
 		team = team.lerp(Color(team.get_luminance(), team.get_luminance(), team.get_luminance()), 0.5)
 		rim = rim.lerp(Color(rim.get_luminance(), rim.get_luminance(), rim.get_luminance()), 0.5)
+	var mod := Color(dim, dim, dim, alpha)
+	if part == 2:
+		_turret_art(ci, c, type, k * tscale, angle, recoil, alpha, mod, turret, key, lv)
+		return
 	if alpha >= 1.0:
 		ci.draw_circle(c + Vector2(1.5, 4.0) * k, (RIM_OUT + 1.0) * k, Color(0, 0, 0, 0.26), true, -1.0, true)
 		ci.draw_circle(c + Vector2(2.0, 6.0) * k, (RIM_OUT + 2.0) * k, Color(0, 0, 0, 0.1), true, -1.0, true)
@@ -1730,7 +1778,6 @@ func _tower_art(ci: CanvasItem, c: Vector2, type: String, k: float, ours: bool,
 		ci.draw_circle(c, (RIM_OUT + 6.5) * k, Color(team, 0.14 * alpha), true, -1.0, true)
 		ci.draw_circle(c, (RIM_OUT + 5.0) * k, Color(team, 0.3 * alpha), true, -1.0, true)
 		ci.draw_circle(c, (RIM_OUT + 3.8) * k, Color(team.lightened(0.12), 0.95 * alpha), true, -1.0, true)
-	var mod := Color(dim, dim, dim, alpha)
 	if card:
 		# Build card: the bare turret on its type badge (drawn by the card),
 		# its whole silhouette (mount back to barrel tip) centred and fitted
@@ -1746,15 +1793,41 @@ func _tower_art(ci: CanvasItem, c: Vector2, type: String, k: float, ours: bool,
 		return
 	ci.draw_circle(c, (RIM_OUT + 1.5) * k, Color(TOWER_OUTLINE * mod, alpha), true, -1.0, true)
 	ci.draw_circle(c, RIM_OUT * k, Color(rim * mod, alpha), true, -1.0, true)
-	# A thin dark line between the rim and the pad.
-	ci.draw_circle(c, (RIM_IN + 0.6) * k, Color(TOWER_OUTLINE * mod, alpha * 0.7), true, -1.0, true)
+	# A thin dark line between the rim and the pad's skirt.
+	ci.draw_circle(c, (RIM_BAND + 0.6) * k, Color(TOWER_OUTLINE * mod, alpha * 0.8), true, -1.0, true)
+	# The skirt slopes down from the face: lit up-left, shaded down-right.
+	var skirt := PAD_SKIRT
+	if grey:
+		skirt = skirt.lerp(Color(skirt.get_luminance(), skirt.get_luminance(), skirt.get_luminance()), 0.5)
+	ci.draw_circle(c, RIM_BAND * k, Color(skirt * mod, alpha), true, -1.0, true)
+	ci.draw_circle(c + Vector2(-1.3, -1.3) * k, (RIM_IN + 1.6) * k, Color(skirt.lightened(0.24) * mod, alpha),
+		true, -1.0, true)
+	ci.draw_circle(c + Vector2(1.2, 1.7) * k, (RIM_IN + 1.6) * k, Color(skirt.darkened(0.42) * mod, alpha),
+		true, -1.0, true)
+	# The raised face: the painted stone, toned to PAD_FACE, with a thin
+	# lit edge up-left.
 	var base: Texture2D = tex["tower_base" + g]
-	_spr(ci, base, c, 0.0, k * RIM_IN * 2.0 / base.get_width(), mod)
+	ci.draw_circle(c, (RIM_IN + 0.4) * k, Color(TOWER_OUTLINE * mod, alpha * 0.5), true, -1.0, true)
+	_spr(ci, base, c, 0.0, k * RIM_IN * 2.0 / base.get_width(), Color(pad_tint * mod, alpha))
+	ci.draw_arc(c, (RIM_IN - 0.7) * k, PI * 0.9, PI * 1.6, 16, Color(1, 1, 1, 0.18 * alpha), 1.3 * k, true)
+	if part == 0:
+		_turret_art(ci, c, type, k, angle, recoil, alpha, mod, turret, key, lv)
+
+
+## The turret of a tower (see _tower_art), at scale `k`: its contact
+## shadow on the pad, the turret kicked back by `recoil`, a gold cap ring
+## at Lv3, and the muzzle flash right after a shot.
+func _turret_art(ci: CanvasItem, c: Vector2, type: String, k: float, angle: float, recoil: float,
+		alpha: float, mod: Color, turret: Texture2D, key: String, lv: int) -> void:
 	var dir := Vector2.UP.rotated(angle)
 	var tk: float = turret_k[key] * LEVEL_STEP[lv - 1] * k / PAINT_PX
 	# The turret's own contact shadow on the pad.
 	_spr(ci, turret, c + Vector2(1.0, 2.0) * k, angle, tk, Color(0, 0, 0, 0.3 * alpha))
-	_spr(ci, turret, c - dir * recoil * 2.5 * k, angle, (1.0 - recoil * 0.04) * tk, mod)
+	var at := c - dir * recoil * 2.5 * k
+	_spr(ci, turret, at, angle, (1.0 - recoil * 0.04) * tk, mod)
+	if lv >= 3:
+		ci.draw_arc(at, 4.2 * k, 0, TAU, 20, Color(TOWER_OUTLINE, 0.7 * alpha), 3.4 * k, true)
+		ci.draw_arc(at, 4.2 * k, 0, TAU, 20, Color(LEVEL_RIM[2] * mod, alpha), 2.0 * k, true)
 	if recoil > 0.55 and ci == self:
 		# 40ms muzzle flash.
 		var tip: Vector2 = c + dir * muzzle[key] * LEVEL_STEP[lv - 1] * k
@@ -1874,10 +1947,15 @@ func _troop_art(ci: CanvasItem, pos: Vector2, type: String, ours: bool, angle: f
 		ci.draw_set_transform(pos + Vector2(2.0, 4.5) * k, 0.0, Vector2(1.0, 0.7))
 		ci.draw_circle(Vector2.ZERO, r * 0.95, Color(0, 0, 0, 0.26 * alpha))
 		ci.draw_set_transform(Vector2.ZERO)
-		# Team ring on the ground: a faint fill and a crisp ring with a dark edge.
+		# Team ring on the ground: a faint fill and a crisp ring, outlined
+		# dark outside (#1B2230) with a faint light line inside, so it holds
+		# on lawn and on the orange path alike.
+		var rc := r - 1.2 * k
 		ci.draw_circle(pos, r, Color(team, 0.2 * alpha))
-		ci.draw_arc(pos, r - 1.2 * k, 0, TAU, 32, Color(DISC_EDGE, 0.55 * alpha), 4.5 * k, true)
-		ci.draw_arc(pos, r - 1.2 * k, 0, TAU, 32, Color(team.lightened(0.08), alpha), 2.6 * k, true)
+		ci.draw_arc(pos, rc, 0, TAU, 32, Color(DISC_EDGE, 0.5 * alpha), 4.5 * k, true)
+		ci.draw_arc(pos, rc + 2.0 * k, 0, TAU, 32, Color(TOWER_OUTLINE, 0.95 * alpha), 1.5 * k, true)
+		ci.draw_arc(pos, rc, 0, TAU, 32, Color(team.lightened(0.08) if ours else team, alpha), 2.6 * k, true)
+		ci.draw_arc(pos, rc - 1.5 * k, 0, TAU, 32, Color(1, 1, 1, 0.4 * alpha), 1.0 * k, true)
 		if type == "runner" and moving:
 			# Speed streaks trailing behind.
 			var side := heading.orthogonal()
@@ -2675,12 +2753,13 @@ func _paint_tower_button(b: Button, st: Dictionary, type: String) -> void:
 	var afford := me.gold >= cost
 	var on: bool = st.on and screen != "over"
 	# Selected: lifted in a gold ring; selected but not affordable: a muted
-	# brass ring, no glow. Unaffordable cards are a step darker, with a
-	# faded, half-grey tower and a slate name.
+	# brass ring, no glow. Unaffordable cards keep their full face and a
+	# legible name: only the badge goes half-grey and the price red, plus
+	# the "saving up" bar.
 	var ring := Color(0, 0, 0, 0)
 	if on:
 		ring = Gfx.GOLD if afford else Color("b8973a")
-	var r := _paint_box(b, "button_grey", st, 4.0 if on and afford else 0.0, ring, not afford)
+	var r := _paint_box(b, "button_grey", st, 4.0 if on and afford else 0.0, ring)
 	var bar := r
 	# Wider cards (two-row tray) keep the same layout, centered.
 	var ox := floorf(maxf(0.0, r.size.x - TOWER_W) / 2.0)
@@ -2705,7 +2784,7 @@ func _paint_tower_button(b: Button, st: Dictionary, type: String) -> void:
 	var tx := r.position.x + 48
 	var name: String = Balance.TOWERS[type].name
 	var size := Gfx.fit_size(name, r.end.x - 7 - tx, 15, 14)
-	Gfx.text(b, Vector2(tx, r.position.y + 24), name, size, Gfx.INK if afford else Color("5a6372"),
+	Gfx.text(b, Vector2(tx, r.position.y + 24), name, size, Gfx.INK if afford else Color("3a4252"),
 		null, HORIZONTAL_ALIGNMENT_LEFT, 0)
 	_cost(b, Vector2(tx, r.position.y + 42), cost, afford)
 	if not afford:
@@ -2751,7 +2830,7 @@ func _cost(ci: CanvasItem, at: Vector2, cost: int, afford: bool) -> void:
 		Gfx.rounded(ci, Rect2(at.x - 2, at.y - 10, w + 1, 20), Color("2a3245"), 10)
 	Gfx.coin(ci, at + Vector2(7, 0), 7.0)
 	Gfx.text(ci, Vector2(at.x + 17, Gfx.baseline(at.y, 18, Gfx.title_font)), txt, 18,
-		Color.WHITE if afford else Color("ff8a8a"), Gfx.title_font, HORIZONTAL_ALIGNMENT_LEFT,
+		Color.WHITE if afford else Color("ff7a7a"), Gfx.title_font, HORIZONTAL_ALIGNMENT_LEFT,
 		4 if afford else 0)
 
 
@@ -2911,8 +2990,10 @@ func _draw_tower_panel() -> void:
 	var up := tower_panel_tip.y < 0.0
 	Gfx.pointer(tp, tower_panel_tip, 24, up, bg)
 	var spec: Dictionary = Balance.TOWERS[t.type]
-	_tower_art(tp, Vector2(32, 34), t.type, 1.0, true, 0.0, 0.0, 1.0, false, 1.0, false, t.level)
-	Gfx.text(tp, Vector2(60, 41), spec.name, 26, Gfx.TEXT, Gfx.title_font)
+	# The tower badge a little smaller, padded in from the panel corner,
+	# with clear air before the title.
+	_tower_art(tp, Vector2(36, 37), t.type, 0.78, true, 0.0, 0.0, 1.0, false, 1.0, false, t.level)
+	Gfx.text(tp, Vector2(68, 43), spec.name, 26, Gfx.TEXT, Gfx.title_font)
 	var lv := "%d/%d" % [t.level, Balance.MAX_LEVEL]
 	var lv_w := Gfx.width(lv, 18, Gfx.title_font)
 	var lv_r := Rect2(tp.size.x - 52 - lv_w - 42, 12, lv_w + 42, 28)

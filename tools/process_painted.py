@@ -19,7 +19,8 @@ cut-outs, slow to make) to /tmp/painted_cut. --only remakes just the named
 outputs (e.g. hq,troop_brute,ground_grass). --grass takes the lawn from any
 square image instead of the raw set's pick (a calmer lawn can be dropped in
 without renaming it), and --grass-calm sets how much of its contrast is
-kept (default 0.72). The game shader flattens the lawn further; its knobs
+kept (default 0.72); --grass-deblotch 0 keeps its paint as is (by default
+its blotches are masked out and refilled with grass). The game shader flattens the lawn further; its knobs
 are lawn_contrast / lawn_flat in assets/shaders/ground.gdshader.
 
 Steps:
@@ -115,6 +116,10 @@ TEXTURES = {
     "ground_dirt": ("v2:dirt_b_s2", 512),
     "ground_water": ("tex_water_s2", 256),
 }
+# lawn_c s2 has baked pebbles that read as polka dots at 1x: they are
+# masked out and filled with grass (deblotch). A lawn that is calm by
+# itself (--grass FILE) can skip it with --grass-deblotch 0.
+LAWN_DEBLOTCH = 1
 TEAM_ITEMS = {"troop_runner", "troop_knight", "troop_medic", "troop_brute", "troop_swarm", "hq"}
 # Per-item team tuning (see to_foe / to_you). "min_sat": only pixels with
 # more color than this change, so steel stays steel. "val"/"sat": how much
@@ -130,7 +135,14 @@ TEAM_TUNE = {
     # Plane: a clean saturated blue (#3D7BFF), apart from the river's blue.
     "troop_swarm": {"you": {"hue": 220.0, "sat": 1.6, "val": 1.4}, "foe": {"val": 1.2, "sat": 1.2},
                     "outline": 1.4},
+    # Runner: only the cloth (the teal cape) goes a clean red (#D63A3A),
+    # not magenta; skin and the orange hair stay as painted. A dark rim
+    # parts it from its team ring and the orange path.
+    "troop_runner": {"foe": {"hue": 0.0, "sat": 1.1, "val": 1.55, "min_sat": 0.2, "rgb_blend": True}, "outline": 1.6},
 }
+# Turrets that get a thin cool rim light (#C9D2DC) down the lit side of
+# the barrel, so a dark barrel still reads over the dark path.
+RIM_LIGHT = {"sniper_1", "sniper_2", "sniper_3"}
 # Decor saturation, so bronze towers stand out from bushes and rocks.
 DECOR_SAT = {"bush": 0.85}
 
@@ -213,15 +225,28 @@ def blue_weight(hsv, min_sat=0.12):
     return h, wh * ws
 
 
-def to_foe(im, val=1.12, sat=1.1, min_sat=0.12, hue=None):
+def to_foe(im, val=1.12, sat=1.1, min_sat=0.12, hue=None, rgb_blend=False):
     """Blue accents to red: shift only blue-ish hues, keep value and saturation.
-    `hue` (degrees) pulls the reds tighter round one clean red."""
+    `hue` (degrees) pulls the reds tighter round one clean red;
+    `rgb_blend` sets exactly that hue instead (see below)."""
     hsv = np.asarray(im.convert("RGB").convert("HSV")).astype(np.float32)
     h, w = blue_weight(hsv, min_sat)
     if hue is None:
         nh = (h + w * (358.0 - 215.0 - (h - 215.0) * 0.4)) % 360.0
     else:
         nh = (h + w * (hue + 360.0 - h + (h - 215.0) * 0.15)) % 360.0
+    if rgb_blend:
+        # Recolor to one red outright and blend in RGB by the weight, so
+        # half-weight edge pixels go greyish, never through purple/magenta.
+        red = hsv.copy()
+        red[..., 0] = (hue % 360.0) * 255.0 / 360.0
+        red[..., 1] = np.clip(hsv[..., 1] * sat, 0, 255)
+        red[..., 2] = np.clip(hsv[..., 2] * val, 0, 255)
+        src = np.asarray(im.convert("RGB")).astype(np.float32)
+        dst = np.asarray(Image.fromarray(red.astype(np.uint8), "HSV").convert("RGB")).astype(np.float32)
+        out = Image.fromarray((src + (dst - src) * w[..., None]).astype(np.uint8), "RGB").convert("RGBA")
+        out.putalpha(im.getchannel("A"))
+        return out
     hsv[..., 0] = nh * 255.0 / 360.0
     # Reds read darker than blues at the same value: lift them.
     hsv[..., 1] = np.clip(hsv[..., 1] * (1.0 + (sat - 1.0) * w), 0, 255)
@@ -332,7 +357,24 @@ def barrel_angle(im):
     return float(np.degrees(np.arctan2(vx, -vy)))
 
 
-def turret(raw, face, orig):
+def rim_light(im, r_mount, color=(201, 210, 220)):
+    """A cool light down the left edge of the barrel (2 texels = 1 world
+    px), fainter down the right: only above the mount (the art points up,
+    centred on the mount)."""
+    a = np.asarray(im).astype(np.float32)
+    solid = a[..., 3] > 128
+    cy = im.height / 2.0
+    rows = np.arange(im.height)[:, None] < cy - r_mount * 1.1
+    left = solid & ~np.roll(solid, 1, 1)
+    left2 = left | (solid & ~np.roll(solid, 2, 1))
+    right = solid & ~np.roll(solid, -1, 1)
+    w = np.where(left2 & rows, 0.75, 0.0)
+    w = np.maximum(w, np.where(right & rows, 0.3, 0.0))
+    a[..., :3] = a[..., :3] * (1 - w[..., None]) + np.array(color, np.float32) * w[..., None]
+    return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8), "RGBA")
+
+
+def turret(raw, face, orig, rim=False):
     im = clean(raw, orig)
     # Rotate about the mount centre (pad first so nothing is clipped).
     side = int(max(im.size) * 1.5)
@@ -359,7 +401,10 @@ def turret(raw, face, orig):
     pad = 4
     big = Image.new("RGBA", (out.width + pad * 2, out.height + pad * 2), (0, 0, 0, 0))
     big.paste(out, (pad, pad))
-    out = outline(punch(big, 1.12, 1.08, 1.12), 2.2)
+    big = punch(big, 1.12, 1.08, 1.12)
+    if rim:
+        big = rim_light(big, r_in * scale)
+    out = outline(big, 2.2)
     return out, (reach * scale + pad) / PX
 
 
@@ -404,7 +449,37 @@ def seamless(a, rng):
     return rolled * (1 - m[..., None]) + a * m[..., None]
 
 
-def texture(raw_dir, name, size, kind, src=None, calm=None):
+def deblotch(a, thr=12.0, grain=1.0):
+    """Take the lawn's low-frequency layer out: every blotch (pebbles,
+    tufts, stains: anything off the local median by more than `thr`) is
+    masked and filled from the grass round it, the broad mid tones that are
+    left are flattened, and a fine wrap-around grain is laid on top so it
+    still reads as grass. Tileable (everything wraps)."""
+    def blur(x, s):
+        return np.stack([ndimage.gaussian_filter(x[..., i], s, mode="wrap") for i in range(3)], -1)
+    bg = np.stack([ndimage.median_filter(a[..., i], size=101, mode="wrap") for i in range(3)], -1)
+    hole = ndimage.binary_dilation(np.abs(a - bg).sum(-1) > thr, iterations=4)
+    a = a.copy()
+    # Fill the holes from ever wider rings of grass (normalised convolution).
+    for s in [3, 6, 12, 24, 48]:
+        if not hole.any():
+            break
+        keep = (~hole).astype(np.float32)
+        den = ndimage.gaussian_filter(keep, s, mode="wrap")
+        fill = blur(a * keep[..., None], s) / np.maximum(den, 1e-4)[..., None]
+        done = hole & (den > 0.05)
+        a[done] = fill[done]
+        hole &= ~done
+    lo, mid = blur(a, 40), blur(a, 3)
+    a = lo + (mid - lo) * 0.35 + (a - mid)
+    rng = np.random.default_rng(3)
+    for sigma, amp in [(0.8, 1.0), (2.2, 0.6)]:
+        n = ndimage.gaussian_filter(rng.standard_normal(a.shape[:2]), sigma, mode="wrap")
+        a += (n / n.std())[..., None] * np.array([3.0, 4.0, 2.0]) * amp * grain
+    return a
+
+
+def texture(raw_dir, name, size, kind, src=None, calm=None, deblot=False):
     if src is None:
         raw_dir, name, _ = where(name)
         src = os.path.join(raw_dir, name + ".png")
@@ -421,6 +496,8 @@ def texture(raw_dir, name, size, kind, src=None, calm=None):
     if calm is None:
         calm = {"grass": 0.72, "dirt": 0.7, "water": 0.8}[kind]
     a = mean + (a - mean) * calm
+    if deblot:
+        a = deblotch(a)
     return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8), "RGB")
 
 
@@ -434,6 +511,8 @@ def main():
     ap.add_argument("--only", default="", help="comma list of outputs to remake")
     ap.add_argument("--grass", default=None, help="lawn image to use instead of the raw pick")
     ap.add_argument("--grass-calm", type=float, default=None, help="lawn contrast kept (0..1)")
+    ap.add_argument("--grass-deblotch", type=int, default=LAWN_DEBLOTCH,
+                    help="1: take the lawn's blotches / low-frequency layer out (see deblotch), 0: keep the paint")
     args = ap.parse_args()
     raw, cache = args.raw, args.cache
     RAW["v1"], RAW["v2"] = raw, args.raw2
@@ -462,7 +541,7 @@ def main():
             save(unit(cut(raw, cache, src), face, world), name, True)
     for name, (src, face) in TURRETS.items():
         if want(name):
-            img, reach = turret(cut(raw, cache, src), face, original(raw, src))
+            img, reach = turret(cut(raw, cache, src), face, original(raw, src), name in RIM_LIGHT)
             if name in SILVER:
                 img = silver(img)
             save(img, name, False)
@@ -486,7 +565,8 @@ def main():
             continue
         kind = name.split("_")[1]
         img = texture(raw, src, size, kind, args.grass if kind == "grass" else None,
-                      args.grass_calm if kind == "grass" else None)
+                      args.grass_calm if kind == "grass" else None,
+                      kind == "grass" and bool(args.grass_deblotch))
         img.save(os.path.join(out, name + ".jpg"), quality=88, optimize=True)
         report.append("%-14s %dx%d" % (name, size, size))
     print("\n".join(report))
