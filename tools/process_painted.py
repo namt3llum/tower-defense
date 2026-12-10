@@ -6,8 +6,9 @@ with FLUX.1 schnell for this game, see CREDITS.md). It stays out of the
 repo; this script reads it and writes only the processed assets.
 
     python3 -I tools/process_painted.py RAW_DIR [OUT_DIR] [CUT_CACHE]
-        --raw2 RAW2_DIR --raw3 RAW3_DIR --raw4 RAW4_DIR
+        --raw2 RAW2_DIR --raw3 RAW3_DIR --raw4 RAW4_DIR [--raw5 RAW5_DIR]
         [--only NAME,NAME] [--grass FILE] [--grass-calm K]
+        [--foe NAME=PICK[@FACE]]
 
 RAW_DIR is the first painted set (td_painted: troops, keep, decor, water);
 RAW2_DIR the second (td_painted2: turrets with real barrels, the tower
@@ -36,7 +37,8 @@ Steps:
     Lanczos to 2 texels per world pixel (crisp on high-DPI screens).
     The game draws them at a scale of 1 / PX.
   * Team colors: units and the keep are painted with blue accents (player);
-    a *_foe copy hue-shifts just the blue pixels to red.
+    a *_foe copy hue-shifts just the blue pixels to red, unless the unit
+    has its own red painting (FOE_UNITS / --foe, e.g. a crimson Brute).
   * Ground textures: the large-scale lighting is flattened, the tile is
     made seamless (half offset, then the offset seams are covered with the
     untouched centre along a wavy, feathered cut) and softened a little so
@@ -125,6 +127,13 @@ TEXTURES = {
 # deblotch masks a lawn's baked pebbles and stains and fills them with
 # grass: set 2's lawn_c needed it, set 4's lawn_j is clean, so it is off.
 LAWN_DEBLOTCH = 0
+# Units whose red (_foe) copy is its own painting instead of a recolor of
+# the blue one: output -> (raw pick, face), processed exactly like the blue
+# unit (same world size, outline and facing) and saved as NAME_foe.png
+# untouched by to_foe. Empty until the art is picked; e.g. a dedicated
+# crimson Brute from a fifth set: "troop_brute": ("v5:brute_red_s1", 180).
+# --foe NAME=PICK[@FACE] sets one from the command line.
+FOE_UNITS = {}
 TEAM_ITEMS = {"troop_runner", "troop_knight", "troop_medic", "troop_brute", "troop_swarm", "hq"}
 # Per-item team tuning (see to_foe / to_you). "min_sat": only pixels with
 # more color than this change, so steel stays steel. "val"/"sat": how much
@@ -515,6 +524,9 @@ def main():
     ap.add_argument("--raw2", default="/root/painted2/td_painted2", help="second painted set (v2: picks)")
     ap.add_argument("--raw3", default="/root/painted3/td_painted3", help="third painted set (v3: picks, the Gun)")
     ap.add_argument("--raw4", default="/root/painted4/td_painted4", help="fourth painted set (v4: picks, the lawn)")
+    ap.add_argument("--raw5", default="/root/painted5/td_painted5", help="fifth painted set (v5: picks)")
+    ap.add_argument("--foe", action="append", default=[],
+                    help="NAME=PICK[@FACE]: a unit's red copy from its own painting (see FOE_UNITS)")
     ap.add_argument("--only", default="", help="comma list of outputs to remake")
     ap.add_argument("--grass", default=None, help="lawn image to use instead of the raw pick")
     ap.add_argument("--grass-calm", type=float, default=None, help="lawn contrast kept (0..1)")
@@ -523,6 +535,12 @@ def main():
     args = ap.parse_args()
     raw, cache = args.raw, args.cache
     RAW["v1"], RAW["v2"], RAW["v3"], RAW["v4"] = raw, args.raw2, args.raw3, args.raw4
+    RAW["v5"] = args.raw5
+    foe_units = dict(FOE_UNITS)
+    for spec in args.foe:
+        name, _, pick = spec.partition("=")
+        pick, _, face = pick.partition("@")
+        foe_units[name] = (pick, float(face) if face else UNITS[name][1])
     here = os.path.dirname(os.path.abspath(__file__))
     out = args.out or os.path.join(here, "..", "assets", "sprites")
     only = set(filter(None, args.only.split(",")))
@@ -530,22 +548,34 @@ def main():
     os.makedirs(out, exist_ok=True)
     report = []
 
-    def save(img, name, team):
-        tune = TEAM_TUNE.get(name, {})
+    def rim(img, tune):
         if tune.get("outline"):
             pad = int(np.ceil(tune["outline"])) + 1
             img = outline(square(img, max(img.size) + pad * 2), tune["outline"], (20, 22, 28), 0.8)
+        return img
+
+    def save(img, name, team, foe_img=None):
+        tune = TEAM_TUNE.get(name, {})
+        img = rim(img, tune)
         if team:
             you = to_you(img, **tune["you"]) if "you" in tune else img
             you.save(os.path.join(out, name + "_you.png"), optimize=True)
-            to_foe(img, **tune.get("foe", {})).save(os.path.join(out, name + "_foe.png"), optimize=True)
+            # A unit with its own red painting keeps it as painted.
+            foe = rim(foe_img, tune) if foe_img is not None else to_foe(img, **tune.get("foe", {}))
+            foe.save(os.path.join(out, name + "_foe.png"), optimize=True)
         else:
             img.save(os.path.join(out, name + ".png"), optimize=True)
         report.append("%-14s %dx%d" % (name, img.width, img.height))
 
     for name, (src, face, world) in UNITS.items():
         if want(name):
-            save(unit(cut(raw, cache, src), face, world), name, True)
+            foe = None
+            if name in foe_units:
+                fsrc, fface = foe_units[name]
+                foe = unit(cut(raw, cache, fsrc), fface, world)
+            save(unit(cut(raw, cache, src), face, world), name, True, foe)
+            if foe is not None:
+                report[-1] += "  foe: own painting %s" % foe_units[name][0]
     for name, (src, face) in TURRETS.items():
         if want(name):
             img, reach = turret(cut(raw, cache, src), face, original(raw, src), name in RIM_LIGHT)

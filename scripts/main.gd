@@ -17,7 +17,7 @@ const DIFFICULTIES := {
 ## red (_foe) copy. On the field each walks on a soft team ring (a thin
 ## team-colored circle with a faint fill, like an RTS selection ring), so
 ## the team reads at a glance while the painted figure stays the hero.
-## A Swarm plane needs no ring: the whole plane is in the team color.
+## A Swarm V gets a small team disc under its lead plane instead.
 ## `disc` is a troop's footprint radius: the ring, frost ring, HP bar and
 ## crowd spacing all use it. `size` scales the painted sprite.
 const TROOP_ART := {
@@ -103,7 +103,8 @@ const HUD_H := 48.0         ## Top chips band.
 const TRAY1_H := 80.0       ## One-row tray, from the bottom edge.
 const TRAY2_H := 187.0      ## Two-row tray (narrow screens), tabs included.
 const TROOP_W2 := 124.0     ## Narrowest Send card in the two-row tray...
-const TROOP_W2_MAX := 156.0 ## ...and the widest.
+const TROOP_W2_MAX := 190.0 ## ...and the widest.
+const TRAY2_SIDE := 16.0    ## Side margin of the two-row tray.
 const PAD_Y2 := 4.0         ## Group padding above and below the cards, two-row tray.
 const FIELD_TOP := 48.0     ## World rows that must stay visible.
 const FIELD_BOTTOM := 640.0
@@ -257,6 +258,9 @@ func _load_assets() -> void:
 	for type in TROOP_ART:
 		for team in ["you", "foe"]:
 			tex["troop_%s_%s" % [type, team]] = load("res://assets/sprites/troop_%s_%s.png" % [type, team])
+	# Planes get a crisp 1.5px #1B2230 outline, so three in a V stay apart.
+	for team in ["you", "foe"]:
+		tex["troop_swarm_" + team] = _outlined(tex["troop_swarm_" + team], 1.5 * PAINT_PX, TOWER_OUTLINE)
 	var bimg: Image = tex.tower_base.get_image()
 	if bimg.is_compressed():
 		bimg.decompress()
@@ -504,13 +508,13 @@ func _layout_tray() -> void:
 	var tw := TOWER_W
 	var cw := TROOP_W
 	if two_rows:
-		# Two compact centered rows of the same width and left edge: Build +
-		# Fast/Menu on top, Send below. The rows take about 80% of the width
-		# (Send cards up to 156px, contents centered in them), and the Build
-		# cards widen so the top row ends exactly where Send does.
+		# Two centered rows of the same width and left edge: Build +
+		# Fast/Menu on top, Send below (contents centered in the cards), and the Build
+		# cards widen so the top row ends exactly where Send does. The rows
+		# fill the width up to TRAY2_SIDE margins (cards up to 190px).
 		pad_y = PAD_Y2
 		gh = BTN_H + pad_y * 2
-		cw = clampf(floorf((u.x * 0.86 - PAD * 2 - GAP * 4) / 5.0), TROOP_W2, TROOP_W2_MAX)
+		cw = clampf(floorf((u.x - TRAY2_SIDE * 2.0 - PAD * 2 - GAP * 4) / 5.0), TROOP_W2, TROOP_W2_MAX)
 		var row := PAD * 2 + cw * 5 + GAP * 4
 		var build_w: float = row - GUTTER - w[2]
 		tw = floorf((build_w - PAD * 2 - GAP * 3) / 4.0)
@@ -1157,7 +1161,7 @@ func _draw() -> void:
 		_draw_tower(pair[0], pair[1], 2, _crowd_k(pair[1], towers))
 	for pair in towers:
 		if pair[1].level > 1:
-			_rim_pips(pair[1].pos, pair[1].level)
+			_rim_pips(pair[1].pos, pair[1].level, pair[1].aim)
 	# Ground troops, then the planes flying over them.
 	# Within a lane the troop furthest along is drawn last, so a column
 	# reads front to back like a marching line.
@@ -1248,8 +1252,10 @@ func _draw_scatter(s: Side) -> void:
 		scatter[s.id] = _make_scatter(s)
 	for d in scatter[s.id]:
 		if d.kind == "scuff":
-			for c in d.blobs:
-				draw_circle(c[0], c[1], Color(Color("7a5a32"), 0.12))
+			# One merged outline per layer, so overlapping blobs never
+			# double-darken into a smudge (a soft core and edge, at most 0.14).
+			for poly in d.polys:
+				draw_colored_polygon(poly, Color(Color("7a5a32"), 0.07))
 		else:
 			_spr(self, tex[d.tex], d.pos + Vector2(1, 2), d.angle, d.scale, Color(0, 0, 0, 0.2))
 			_spr(self, tex[d.tex], d.pos, d.angle, d.scale, d.color)
@@ -1267,7 +1273,16 @@ func _make_scatter(s: Side) -> Array:
 		var blobs := []
 		for k in rng.randi_range(5, 7):
 			blobs.append([c + Vector2(rng.randf_range(-13, 13), rng.randf_range(-13, 13)), rng.randf_range(7.0, 14.0)])
-		out.append({"kind": "scuff", "pos": c, "blobs": blobs})
+		var polys := []
+		for grow in [1.0, 0.6]:
+			var merged := []
+			for b in blobs:
+				var circle := PackedVector2Array()
+				for q in 20:
+					circle.append(b[0] + Vector2.RIGHT.rotated(q * TAU / 20.0) * b[1] * grow)
+				merged = _union(merged, circle)
+			polys.append_array(merged)
+		out.append({"kind": "scuff", "pos": c, "polys": polys})
 	var n_scuff := out.size()
 	var tries := 0
 	while out.size() < 4 + n_scuff and tries < 1200:
@@ -1292,6 +1307,28 @@ func _make_scatter(s: Side) -> Array:
 	return out
 
 
+## `polys` (outlines, no holes) united with `p`.
+func _union(polys: Array, p: PackedVector2Array) -> Array:
+	var out := []
+	for q in polys:
+		var m := Geometry2D.merge_polygons(q, p)
+		# Joined: one outline (plus any holes inside it, which are filled).
+		m.sort_custom(func(a, b): return _area(a) > _area(b))
+		if m.size() == 1 or Geometry2D.is_point_in_polygon(m[1][0], m[0]):
+			p = m[0]
+		else:
+			out.append(q)
+	out.append(p)
+	return out
+
+
+func _area(p: PackedVector2Array) -> float:
+	var a := 0.0
+	for i in p.size():
+		a += p[i].cross(p[(i + 1) % p.size()])
+	return absf(a) / 2.0
+
+
 ## Framing greenery: clusters of painted trees, bushes and rocks that make
 ## the field look lush without getting in the way. They are purely visual,
 ## and every one sits only where nobody can build or walk: off the world
@@ -1308,8 +1345,8 @@ func _draw_frame() -> void:
 	var hedges := absf(base_offset.x) < 12.0
 	# Small bushes, stars and stones only show whole (a cut one reads as a
 	# sliver); big tree crowns may be cut, down to 40% on screen.
-	var shown := frame_decor.filter(func(d): return hedges if d.hedge else (
-		_visible_part(view, d.pos, d.r) >= 0.4 if d.r >= 20.0 else _visible_part(view, d.pos, d.r * 1.25) >= 0.95))
+	var shown := frame_decor.filter(func(d): return _clear_of_hud(d) and (hedges if d.hedge else (
+		_visible_part(view, d.pos, d.r) >= 0.4 if d.r >= 20.0 else _visible_part(view, d.pos, d.r * 1.25) >= 0.95)))
 	# The hedge's dark bed, a 12px strip under its bushes.
 	for d in shown:
 		if d.hedge:
@@ -1321,6 +1358,17 @@ func _draw_frame() -> void:
 	for d in shown:
 		var w := _sway(d.pos) if d.kind.begins_with("tree") else Vector2(0.0, 1.0)
 		_spr(self, tex[d.kind], d.pos, d.angle + w.x, d.scale * w.y, d.tint)
+
+
+## Framing decor stays out from under the HUD: out of the top 70 UI px
+## and 60 UI px round the drop dial (for this layout), so the chips and
+## the dial sit on clean lawn.
+func _clear_of_hud(d: Dictionary) -> bool:
+	var top: float = d.pos.y + base_offset.y - d.r * 0.8
+	if top < 70.0 * ui_k:
+		return false
+	var dial := Vector2(get_viewport_rect().size.x / 2.0, 28.0 * ui_k) - base_offset
+	return d.pos.distance_to(dial) > 60.0 * ui_k + d.r * 0.8
 
 
 ## Gentle wind on tree crowns: a slow turn of about 1 degree and a 1.5%
@@ -1726,9 +1774,12 @@ func _draw_lives(s: Side) -> void:
 ## Level pips set into the bottom of the tower's own level rim, along its
 ## curve, so at the closest spacing they stay on this tower and never sit
 ## on the rim of the tower below.
-func _rim_pips(c: Vector2, level: int) -> void:
+## Level pips set into the rim along its bottom curve; while the barrel
+## points down (60-120 degrees) they move to the top curve, off the barrel.
+func _rim_pips(c: Vector2, level: int, aim: Vector2) -> void:
+	var down := aim.angle() > deg_to_rad(60.0) and aim.angle() < deg_to_rad(120.0)
 	for i in Balance.MAX_LEVEL:
-		var a := PI / 2.0 + (1.0 - i) * 0.47
+		var a := (-PI / 2.0 + (i - 1.0) * 0.47) if down else (PI / 2.0 + (1.0 - i) * 0.47)
 		var p := c + Vector2(cos(a), sin(a)) * (RIM_BAND + 0.2)
 		draw_circle(p, 4.3, Gfx.INK)
 		draw_circle(p, 2.9, Gfx.GOLD if i < level else Color(1, 1, 1, 0.22))
@@ -1761,8 +1812,7 @@ func _draw_tower(s: Side, t: Dictionary, part: int, tk := 1.0) -> void:
 ## A tower as drawn on the field, on buttons and in the upgrade panel:
 ## soft drop shadow, a soft team glow, a dark outline, the level rim
 ## (LEVEL_RIM), the sloped skirt and raised face of the stone pad, and the
-## type's painted turret for its level, turned to `angle` (a Lv3 turret
-## wears a gold cap ring). On a Build card (`card`) there is no pad: the
+## type's painted turret for its level, turned to `angle`. On a Build card (`card`) there is no pad: the
 ## bare turret on the card's badge. `part`: 0 all, 1 pad only, 2 turret
 ## only (scaled by `tscale`).
 func _tower_art(ci: CanvasItem, c: Vector2, type: String, k: float, ours: bool,
@@ -1828,8 +1878,9 @@ func _tower_art(ci: CanvasItem, c: Vector2, type: String, k: float, ours: bool,
 
 
 ## The turret of a tower (see _tower_art), at scale `k`: its contact
-## shadow on the pad, the turret kicked back by `recoil`, a gold cap ring
-## at Lv3, and the muzzle flash right after a shot.
+## shadow on the pad, the turret kicked back by `recoil`, and the muzzle
+## flash right after a shot. (The level shows in the rim, the pips and
+## the art itself: no cap marker on top of the turret.)
 func _turret_art(ci: CanvasItem, c: Vector2, type: String, k: float, angle: float, recoil: float,
 		alpha: float, mod: Color, turret: Texture2D, key: String, lv: int) -> void:
 	var dir := Vector2.UP.rotated(angle)
@@ -1838,9 +1889,6 @@ func _turret_art(ci: CanvasItem, c: Vector2, type: String, k: float, angle: floa
 	_spr(ci, turret, c + Vector2(1.0, 2.0) * k, angle, tk, Color(0, 0, 0, 0.3 * alpha))
 	var at := c - dir * recoil * 2.5 * k
 	_spr(ci, turret, at, angle, (1.0 - recoil * 0.04) * tk, mod)
-	if lv >= 3:
-		ci.draw_arc(at, 4.2 * k, 0, TAU, 20, Color(TOWER_OUTLINE, 0.7 * alpha), 3.4 * k, true)
-		ci.draw_arc(at, 4.2 * k, 0, TAU, 20, Color(LEVEL_RIM[2] * mod, alpha), 2.0 * k, true)
 	if recoil > 0.55 and ci == self:
 		# 40ms muzzle flash.
 		var tip: Vector2 = c + dir * muzzle[key] * LEVEL_STEP[lv - 1] * k
@@ -1916,6 +1964,43 @@ func _steel(t: Texture2D) -> Texture2D:
 	return ImageTexture.create_from_image(img)
 
 
+## A sprite with a dark outline `w` texels wide round its silhouette
+## (made once at load: the alpha grown by a disc, filled with `col`, under
+## the sprite).
+func _outlined(t: Texture2D, w: float, col: Color) -> Texture2D:
+	var src := t.get_image()
+	if src.is_compressed():
+		src.decompress()
+	src.convert(Image.FORMAT_RGBA8)
+	var pad := int(ceilf(w)) + 1
+	var size := src.get_size() + Vector2i(pad * 2, pad * 2)
+	var img := Image.create(size.x, size.y, false, Image.FORMAT_RGBA8)
+	var offs := []
+	for dy in range(-pad, pad + 1):
+		for dx in range(-pad, pad + 1):
+			var d := Vector2(dx, dy).length()
+			if d <= w + 0.5:
+				offs.append([dx, dy, clampf(w + 0.5 - d, 0.0, 1.0)])
+	for y in size.y:
+		for x in size.x:
+			var a := 0.0
+			for o in offs:
+				var sx: int = x - pad + o[0]
+				var sy: int = y - pad + o[1]
+				if sx >= 0 and sy >= 0 and sx < src.get_width() and sy < src.get_height():
+					a = maxf(a, src.get_pixel(sx, sy).a * o[2])
+					if a >= 1.0:
+						break
+			var c := Color(col, a)
+			var sx0 := x - pad
+			var sy0 := y - pad
+			if sx0 >= 0 and sy0 >= 0 and sx0 < src.get_width() and sy0 < src.get_height():
+				c = c.blend(src.get_pixel(sx0, sy0))
+			img.set_pixel(x, y, c)
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
+
 ## A troop as drawn on the field and on the Send cards: a soft shadow, the
 ## team ring on the ground, then the painted unit facing `angle`, with a
 ## little code animation when `moving`: walkers bob and sway, the tank's
@@ -1950,6 +2035,7 @@ func _troop_art(ci: CanvasItem, pos: Vector2, type: String, ours: bool, angle: f
 				# Banking: the wings foreshorten as the plane rolls.
 				sy = 0.86 + 0.14 * cos(ta * 2.2)
 	if type == "swarm" and not card:
+		sc *= SWARM_K
 		if moving:
 			var tail := pos - heading * 9.0 * k
 			ci.draw_line(tail, tail - heading * 8.0 * k, Color(1, 1, 1, 0.3 * alpha), 2.5 * k, true)
@@ -2074,16 +2160,20 @@ func _plan_ground(hidden: Dictionary) -> void:
 						prev_cold.pop_front()
 
 
-## Swarm formation, drawing only. The planes of a summon fly 10px apart
-## in single file on the path's centre line; each three are drawn as a
-## tight V around their middle: lead on the centre line 5px ahead, wings
-## 7px either side 5px back. A plane is never drawn more than MAX_DRAW_OFF
+## Swarm formation, drawing only. The planes of a summon fly about 10px
+## apart in single file on the path's centre line; each three are drawn as
+## a V (SWARM_V: lead on the centre line, wings SWARM_V_SIDE either side
+## SWARM_V_BACK behind it), slid along the path to where it sits closest
+## to the real planes. A plane is never drawn more than MAX_DRAW_OFF
 ## from its real position, so shots still visibly hit it. A V that has
 ## broken up (a plane frosted or killed apart from the rest) is drawn as
 ## it really flies. A V right over a ground token slides 5px aside so the
 ## token stays readable. In a long stream the fifth V on is drawn a
 ## little smaller and fainter, so it reads as one squadron tapering off.
-const MAX_DRAW_OFF := 8.0
+const MAX_DRAW_OFF := 10.0
+const SWARM_V_BACK := 11.0
+const SWARM_V_SIDE := 8.5
+const SWARM_K := 0.8       ## Plane size: smaller, so a V reads as three planes.
 func _plan_swarms(hidden: Dictionary) -> void:
 	swarm_vs.clear()
 	var boost := clampf(1.0 / px_scale, 1.0, 1.2)
@@ -2096,6 +2186,7 @@ func _plan_swarms(hidden: Dictionary) -> void:
 					ground.append(t)
 				continue
 			t.vis.dpos = t.pos
+			t.vis.lead = false
 			t.vis.taper = 0
 			t.vis.over = false
 			if hidden.has(t):
@@ -2108,7 +2199,7 @@ func _plan_swarms(hidden: Dictionary) -> void:
 			var m: Array = groups[key]
 			m.sort_custom(func(a, b): return a.dist > b.dist)
 			list.append({"side": s, "m": m, "front": m[0].dist,
-				"together": m.size() > 1 and m[0].dist - m[-1].dist <= 28.0})
+				"together": m.size() > 1 and m[0].dist - m[-1].dist <= 16.0 * (m.size() - 1)})
 		list.sort_custom(func(a, b): return a.front > b.front)
 		var rank := 0
 		var prev := INF
@@ -2129,8 +2220,20 @@ func _plan_swarms(hidden: Dictionary) -> void:
 				for o in ground:
 					if absf(o.dist - c) < 22.0:
 						shift = 5.0 if o.vis.j <= 0.0 else -5.0
-				var slots := [[5.0, 0.0], [-5.0, -7.0], [-5.0, 7.0]] if m.size() == 3 \
-					else [[4.0, -4.0], [-4.0, 4.0]]
+				# Slots relative to the lead: [along, sideways].
+				var slots := [[0.0, 0.0], [-SWARM_V_BACK, -SWARM_V_SIDE], [-SWARM_V_BACK, SWARM_V_SIDE]] \
+					if m.size() == 3 else [[0.0, -SWARM_V_SIDE * 0.6], [-SWARM_V_BACK * 0.6, SWARM_V_SIDE * 0.6]]
+				# Slide the V along the path to where its worst plane moves least.
+				var best := INF
+				for step in 25:
+					var a: float = lerpf(m[-1].dist, m[0].dist + 4.0, step / 24.0)
+					var worst := 0.0
+					for i in m.size():
+						worst = maxf(worst, Vector2(a + slots[i][0] - m[i].dist, slots[i][1] + shift).length())
+					if worst < best:
+						best = worst
+						c = a
+				m[0].vis.lead = true
 				for i in m.size():
 					var t: Dictionary = m[i]
 					var want := Vector2(c + slots[i][0] - t.dist, slots[i][1] + shift)
@@ -2255,6 +2358,14 @@ func _draw_troop(s: Side, t: Dictionary) -> void:
 		fade *= 0.8
 	if plane and t.vis.get("over", false):
 		fade *= 0.75
+	if plane and (t.vis.get("lead", false) or not t.vis.get("grouped", false)):
+		# A small team disc on the ground under the lead plane (or a lone
+		# one), so a Swarm's team reads like every other troop's ring.
+		var dr: float = 9.0 * boost * t.vis.k
+		var tc := DISC_YOU if ours else DISC_FOE
+		draw_circle(pos, dr, Color(tc, 0.35 * alpha * fade), true, -1.0, true)
+		draw_arc(pos, dr, 0, TAU, 24, Color(TOWER_OUTLINE, 0.6 * alpha * fade), 2.5, true)
+		draw_arc(pos, dr, 0, TAU, 24, Color(tc, 0.9 * alpha * fade), 1.4, true)
 	_troop_art(self, pos, t.type, ours, heading.angle() + t.vis.tilt, k, c, alpha * fade, true,
 		false, t.vis.ph)
 	if alpha < 1.0:
@@ -2445,21 +2556,6 @@ func _draw_hud() -> void:
 		return
 	_draw_hurt_vignette()
 	_draw_tray_band()
-	if screen == "":
-		# Payout: at most five coins, each 0.35s on one shallow arc from the
-		# dial into the gold chip's coin icon, inside the HUD band. They ease
-		# out, shrink 1.0 -> 0.6 and fade over the last 40%. Drawn before the
-		# chips, so they never cover the gold number or the "+N" label.
-		var from := Vector2(ui_size.x / 2.0, 28)
-		var to := gold_chip.position + Vector2(20, 17)
-		var mid := Vector2((from.x + to.x) / 2.0, 0.0)
-		for c in coins:
-			if c.t < c.delay:
-				continue
-			var u: float = clampf((c.t - c.delay) / COIN_FLIGHT, 0.0, 1.0)
-			var k := 1.0 - (1.0 - u) * (1.0 - u)
-			var p := from.lerp(mid, k).lerp(mid.lerp(to, k), k)
-			Gfx.coin(hud, p, 8.0 * (1.0 - 0.4 * k), clampf((1.0 - u) / 0.4, 0.0, 1.0))
 	_draw_top_bar()
 	if sim.winner < 0:
 		_draw_dial()
@@ -2519,6 +2615,8 @@ func _draw_top_bar() -> void:
 	if punch > 0.0:
 		Gfx.rounded(hud, r.grow(2.0 * punch), Color(Gfx.GOLD, 0.25 * punch), 10)
 	Gfx.coin(hud, Vector2(x + 20, cy - 1), 11.0 * (1.0 + punch * 0.2))
+	gold_chip = r
+	_draw_coins()
 	hud.draw_set_transform(Vector2(x + 38, cy), 0.0, Vector2.ONE * (1.0 + punch * 0.12))
 	Gfx.text(hud, Vector2(0, Gfx.baseline(-1, 26, Gfx.title_font)), gold_txt, 26,
 		Gfx.GOLD, Gfx.title_font)
@@ -2529,6 +2627,28 @@ func _draw_top_bar() -> void:
 	x = _name_chip(Vector2(x, y), "%s AI" % ai.style.capitalize(), Gfx.FOE, true) - 6.0
 	x = _lives_chip(Vector2(x, y), foe.lives, Gfx.FOE, false, true) - 6.0
 	_income_chip(Vector2(x, y), foe.income, Gfx.FOE, true)
+
+
+## Payout: at most five coins, each 0.35s on one shallow arc from the dial
+## into the gold chip's coin icon, inside the HUD band. They ease out, grow
+## to the icon's size and land exactly on its centre, then fade over the
+## last 80ms, so none ever parks beside the chip or shows through it. Drawn
+## over the chip and its icon but under the gold number, which stays
+## readable as they pass.
+func _draw_coins() -> void:
+	if screen != "":
+		return
+	var from := Vector2(ui_size.x / 2.0, 28)
+	var to := gold_chip.position + Vector2(20, gold_chip.size.y / 2.0 - 1.0)
+	var mid := Vector2((from.x + to.x) / 2.0, 0.0)
+	for c in coins:
+		if c.t < c.delay:
+			continue
+		var left: float = c.delay + COIN_FLIGHT - c.t
+		var u: float = clampf((c.t - c.delay) / (COIN_FLIGHT - 0.08), 0.0, 1.0)
+		var k := 1.0 - (1.0 - u) * (1.0 - u)
+		var p := from.lerp(mid, k).lerp(mid.lerp(to, k), k)
+		Gfx.coin(hud, p, lerpf(8.0, 11.0, k), clampf(left / 0.08, 0.0, 1.0))
 
 
 ## Chips return their far edge so the next one can sit beside them.
@@ -2767,6 +2887,48 @@ func _paint_box(b: Button, style: String, st: Dictionary, lift := 0.0,
 	return content
 
 
+## A steel-blue tray card (Build, Fast/Menu), built like the Send cards'
+## Kenney boxes: a #3B4E66 face with a lighter #4D6382 top, a thin lit
+## top edge and a 3px #2A384A lip along the bottom; `dim` sinks it to a
+## darker slate. Returns the content rect, like _paint_box.
+const CARD_FACE := Color("3b4e66")
+const CARD_TOP := Color("4d6382")
+const CARD_LIP := Color("2a384a")
+func _paint_steel(b: Button, st: Dictionary, lift := 0.0, outline_col := Color(0, 0, 0, 0),
+		dim := false) -> Rect2:
+	var r := Rect2(Vector2.ZERO, b.size)
+	r.position.y -= lift
+	if outline_col.a > 0.0:
+		Gfx.rounded(b, r.grow(3), outline_col, 10)
+	var lip := 3.0
+	if st.down:
+		r.position.y += 3
+		r.size.y -= 3
+		lip = 1.0
+	var face := CARD_FACE
+	var top := CARD_TOP
+	var edge := CARD_LIP
+	if dim:
+		face = Color("2c3a4c")
+		top = Color("33435a")
+		edge = Color("1f2937")
+	Gfx.rounded(b, r, Color("10151f"), 8)
+	var inner := r.grow(-1.0)
+	Gfx.rounded(b, inner, edge, 7)
+	var f := Rect2(inner.position, inner.size - Vector2(0, lip))
+	Gfx.rounded(b, f, face, 7)
+	Gfx.rounded(b, Rect2(f.position, Vector2(f.size.x, f.size.y * 0.5)), top, 7)
+	b.draw_rect(Rect2(f.position.x, f.position.y + f.size.y * 0.5 - 7.0, f.size.x, 7.0), face.lerp(top, 0.5))
+	b.draw_line(f.position + Vector2(6, 1), Vector2(f.end.x - 6, f.position.y + 1),
+		Color(1, 1, 1, 0.16 if not dim else 0.08), 1.0)
+	if st.hover and not st.down:
+		Gfx.rounded(b, f.grow(-1), Color(1, 1, 1, 0.07), 6)
+	var content := r
+	if not st.down:
+		content.size.y -= 4
+	return content
+
+
 func _paint_tower_button(b: Button, st: Dictionary, type: String) -> void:
 	var cost := sim.tower_cost(me, type)
 	var afford := me.gold >= cost
@@ -2778,7 +2940,7 @@ func _paint_tower_button(b: Button, st: Dictionary, type: String) -> void:
 	var ring := Color(0, 0, 0, 0)
 	if on:
 		ring = Gfx.GOLD if afford else Color("b8973a")
-	var r := _paint_box(b, "button_grey", st, 4.0 if on and afford else 0.0, ring)
+	var r := _paint_steel(b, st, 4.0 if on and afford else 0.0, ring, not afford)
 	var bar := r
 	# Wider cards (two-row tray) keep the same layout, centered.
 	var ox := floorf(maxf(0.0, r.size.x - TOWER_W) / 2.0)
@@ -2803,18 +2965,18 @@ func _paint_tower_button(b: Button, st: Dictionary, type: String) -> void:
 	var tx := r.position.x + 48
 	var name: String = Balance.TOWERS[type].name
 	var size := Gfx.fit_size(name, r.end.x - 7 - tx, 15, 14)
-	Gfx.text(b, Vector2(tx, r.position.y + 24), name, size, Gfx.INK if afford else Color("3a4252"),
-		null, HORIZONTAL_ALIGNMENT_LEFT, 0)
+	Gfx.text(b, Vector2(tx, r.position.y + 24), name, size, Color.WHITE if afford else Color("9fb0c4"),
+		null, HORIZONTAL_ALIGNMENT_LEFT, 4 if afford else 0)
 	_cost(b, Vector2(tx, r.position.y + 42), cost, afford)
 	if not afford:
-		_progress(b, bar, float(me.gold) / cost, Color("8d9bb0"))
+		_progress(b, bar, float(me.gold) / cost, Color("bfe6ff"))
 
 
 func _paint_troop_button(b: Button, st: Dictionary, type: String) -> void:
 	var spec: Dictionary = Balance.TROOPS[type]
 	var afford: bool = me.gold >= spec.cost
-	# Send cards are Kenney's saturated blue with white text, so the group
-	# reads apart from the light grey Build cards at a glance.
+	# Send cards are Kenney's saturated blue with white text; Build cards
+	# are the same build of card in steel blue (_paint_steel).
 	var r := _paint_box(b, "button_blue", st, 0.0, Color(0, 0, 0, 0), not afford)
 	var bar := r
 	var ox := floorf(maxf(0.0, r.size.x - TROOP_W) / 2.0)
@@ -2865,16 +3027,16 @@ func _progress(ci: CanvasItem, r: Rect2, frac: float, color: Color) -> void:
 
 func _paint_util(b: Button, st: Dictionary, kind: String) -> void:
 	var on := kind == "fast" and speed == 2
-	var r := _paint_box(b, "button_grey", st, 0.0, Gfx.GOLD if on else Color(0, 0, 0, 0))
+	var r := _paint_steel(b, st, 0.0, Gfx.GOLD if on else Color(0, 0, 0, 0))
 	var c := Vector2(r.get_center().x, r.position.y + 22)
 	match kind:
 		"fast":
-			Gfx.fast(b, c, 11.0, Color("b8860b") if on else Gfx.INK)
+			Gfx.fast(b, c, 11.0, Gfx.GOLD if on else Color.WHITE)
 		"menu":
-			Gfx.bars(b, c, 11.0, Gfx.INK)
+			Gfx.bars(b, c, 11.0, Color.WHITE)
 	var label := "2x" if on else ("Fast" if kind == "fast" else "Menu")
-	Gfx.text(b, Vector2(c.x, r.position.y + 50), label, 14, Gfx.INK, null,
-		HORIZONTAL_ALIGNMENT_CENTER, 0)
+	Gfx.text(b, Vector2(c.x, r.position.y + 50), label, 14, Color.WHITE, null,
+		HORIZONTAL_ALIGNMENT_CENTER, 3)
 
 
 ## Generic action button: Kenney box with a centered label (and optional coin cost).

@@ -7,7 +7,7 @@ shader_type canvas_item;
 uniform vec2 origin = vec2(0.0);          // World position of this rect's top-left.
 uniform vec2 world = vec2(1280.0, 720.0);
 uniform float split = 344.0;              // River center line (world y).
-uniform vec3 foe_grass : source_color = vec3(0.506, 0.668, 0.284); // Renders about #7FA846: warm but healthy.
+uniform vec3 foe_grass : source_color = vec3(0.455, 0.633, 0.28); // Renders about #729F45: a touch warmer than the player half, not brighter.
 uniform vec3 me_grass : source_color = vec3(0.31, 0.54, 0.29);
 uniform vec3 water : source_color = vec3(0.24, 0.50, 0.66);
 uniform vec3 bank : source_color = vec3(0.42, 0.36, 0.25);
