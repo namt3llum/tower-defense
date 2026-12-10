@@ -1195,14 +1195,17 @@ func _draw() -> void:
 	# swings over a close neighbour's pad but never under it; the level
 	# pips last, so no barrel hides them.
 	var fits := {}
+	var lay := _pad_layout()
+	for i in lay.size():
+		fits[_pad_towers[i]] = lay[i]
 	for pair in towers:
-		fits[pair[1]] = _pad_fit(pair[1])
 		_draw_tower(pair[0], pair[1], 1, 1.0, fits[pair[1]])
 	for pair in towers:
-		# A pad shrunk or moved beside the road carries its turret with it:
-		# on the pad's centre, scaled with the pad, so it never overhangs.
+		# A pad moved or shrunk (by the road or a neighbour) carries its
+		# turret with it: on the pad's centre, at most the pad's scale, so
+		# it never overhangs.
 		var f: Dictionary = fits[pair[1]]
-		_draw_tower(pair[0], pair[1], 2, _crowd_k(pair[1], towers) * f.kr, f)
+		_draw_tower(pair[0], pair[1], 2, minf(_crowd_k(pair[1], towers), f.k), f)
 	for pair in towers:
 		if pair[1].level > 1:
 			var f: Dictionary = fits[pair[1]]
@@ -1306,21 +1309,29 @@ func _draw_dirt(s: Side, clip := Rect2()) -> void:
 
 
 ## Placement keeps a tower's centre Balance.TOWER_RADIUS from the road's
-## edge, but its drawn pad, rim and team ring are wider. Drawing only: a
-## tower beside the road draws its whole pad (and its turret, see _draw)
-## moved up to PAD_SHIFT px away from the road, pushed off every close
-## road piece at once (so in an inner corner it slides out of the bend),
-## then shrinks it until its team ring clears the road's dark edge by
-## 1 px, but never below PAD_MIN: two same towers side by side keep the
-## same base. Where even that is short, the ring sits on the road's dark
-## edge (at most a few px, under a contact shadow, see _tower_art): it
+## edge and Balance.TOWER_SPACING from other towers, but its drawn pad,
+## rim and team ring are wider. Drawing only (shots, range and taps keep
+## the sim position): every field pad is laid out together (_pad_layout),
+## each pad's centre and scale solved at once against the road and its
+## neighbours. Pads are pushed off every close road piece and off every
+## close neighbour pad (neighbours weigh twice a road piece), each at most
+## PAD_SHIFT px from its tower, and only where that is not enough do they
+## shrink: to clear the road's dark edge by 1 px and their neighbours'
+## rings by PAD_GAP, a shared overlap split evenly, never below PAD_MIN
+## (PAD_JAM in a pocket packed solid, where the road shoves pads into
+## each other).
+## The turret goes with its pad (centred on it, scaled with it). Where
+## even PAD_MIN is short of the road, the ring rests on the road's dark
+## edge (at most a few px, under a contact shadow, see _draw_tower): it
 ## reads as standing on the verge. The faint outer glow and the drop
-## shadow are held inside the gap. Two close towers also draw their pads
-## a little smaller (at least 0.9x) and each team ring has a dark outer
-## line, so neighbours never fuse.
+## shadow are held inside the free room round the pad.
 const PAD_EDGE := RIM_OUT + 3.8     ## Outer radius of the pad's solid team ring.
-const PAD_SHIFT := 8.0
-const PAD_MIN := 0.82
+const PAD_LINE := 0.8               ## The ring's dark outer line, past PAD_EDGE.
+const PAD_SHIFT := 10.0
+const PAD_MIN := 0.78               ## Floor when neighbours crowd a pad...
+const PAD_ROAD_MIN := 0.82          ## ...and when only the road does.
+const PAD_JAM := 0.7               ## Only in a pocket packed solid.
+const PAD_GAP := 2.0                ## Least gap between two neighbours' ring lines.
 const PAD_GLOW := RIM_OUT + 6.5     ## Outer radius of the pad's faint team glow.
 
 
@@ -1342,52 +1353,181 @@ func _road_gap(p: Vector2) -> float:
 	return p.distance_to(_road_near(p))
 
 
-## How a tower's pad is drawn: {"c": its centre, "k": its scale, "kr": the
-## part of k due to the road (its turret shrinks with it), "room": how far
+## Outer radius of a pad's ring line at scale `k`.
+static func _pad_r(k: float) -> float:
+	return PAD_EDGE * k + PAD_LINE
+
+
+## The largest pad scale whose ring line clears the road's dark edge at
+## road gap `g`, never below PAD_ROAD_MIN (corner pads keep their size;
+## where that is short the ring rests on the dark edge).
+static func _pad_k_road(g: float) -> float:
+	return clampf((g - PAD_LINE) / PAD_EDGE, PAD_ROAD_MIN, 1.0)
+
+
+var _pad_towers := []        ## The towers the cached pad layout was solved for.
+var _pad_fits := []          ## Their fits, in the same order, see _pad_layout.
+var _pad_clip := true
+
+
+## How each field tower's pad is drawn, one fit per tower in _pad_towers
+## order (both sides' towers in build order): {"c": its centre, "k":
+## its scale (its turret is drawn at most this big too), "room": how far
 ## its glow and shadow may reach from c, "away": the unit direction away
 ## from a close road (zero when none), "touch": true when the ring rests
-## on the road's dark edge}.
-func _pad_fit(t: Dictionary) -> Dictionary:
-	var fit := {"c": t.pos, "k": 1.0, "kr": 1.0, "room": INF, "away": Vector2.ZERO, "touch": false}
-	if not clip_pads:
-		return fit
-	var near := _road_near(t.pos)
-	var g: float = t.pos.distance_to(near)
-	if g < PAD_GLOW + 6.0 and g > 0.01:
-		fit.away = (t.pos - near) / g
-		if g < PAD_EDGE + 1.0:
-			# Push off every road piece closer than the full ring's gap,
-			# a few small steps, never more than PAD_SHIFT from the tower.
-			var c: Vector2 = t.pos
-			for i in 8:
-				var push := Vector2.ZERO
-				for s in sim.sides:
-					for r in _lane_rects(s, Balance.PATH_WIDTH / 2.0 + 3.0):
-						var q := c.clamp(r.position, r.end)
-						var d := c.distance_to(q)
-						if d > 0.01 and d < PAD_EDGE + 1.0:
-							push += (c - q) / d * (PAD_EDGE + 1.0 - d)
-				if push == Vector2.ZERO:
-					break
-				c = t.pos + (c + push * 0.5 - t.pos).limit_length(PAD_SHIFT)
-			fit.c = c
-			g = _road_gap(c)
-			var a2: Vector2 = c - _road_near(c)
-			if a2.length() > 0.01:
-				fit.away = a2.normalized()
-		fit.room = g - 0.5
-		fit.kr = clampf((g - 1.0) / PAD_EDGE, PAD_MIN, 1.0)
-		fit.k = fit.kr
-		fit.touch = PAD_EDGE * fit.k > g - 0.5
-		fit.room = maxf(fit.room, PAD_EDGE * fit.k)
+## on the road's dark edge}. Deterministic (towers in build order, fixed
+## steps) and cached: solved again only when a tower is built or sold.
+func _pad_layout() -> Array:
+	var all := []
 	for s in sim.sides:
-		for o in s.towers:
-			if o != t:
-				var d: float = t.pos.distance_to(o.pos)
-				if d < PAD_EDGE * 2.0 + 2.0:
-					fit.k = minf(fit.k, maxf(0.9, (d / 2.0 + 2.5) / PAD_EDGE))
-	fit.k = maxf(fit.k, PAD_MIN)
-	return fit
+		all.append_array(s.towers)
+	var same := all.size() == _pad_towers.size() and _pad_clip == clip_pads
+	if same:
+		for i in all.size():
+			if not is_same(all[i], _pad_towers[i]):
+				same = false
+				break
+	if same:
+		return _pad_fits
+	_pad_towers = all
+	_pad_clip = clip_pads
+	_pad_fits = []
+	var n := all.size()
+	var c := []
+	var k := []
+	for t in all:
+		c.append(t.pos)
+		k.append(1.0)
+	if not clip_pads:
+		for i in n:
+			_pad_fits.append({"c": c[i], "k": 1.0, "room": INF, "away": Vector2.ZERO, "touch": false})
+		return _pad_fits
+	var rects: Array[Rect2] = []
+	for s in sim.sides:
+		rects.append_array(_lane_rects(s, Balance.PATH_WIDTH / 2.0 + 3.0))
+	# Close pairs only (two pads can only meet within this).
+	var pairs := []
+	for i in n:
+		for j in range(i + 1, n):
+			if all[i].pos.distance_to(all[j].pos) < (_pad_r(1.0) + PAD_SHIFT) * 2.0 + PAD_GAP:
+				pairs.append([i, j])
+	for rnd in 6:
+		# Relax the centres at the current scales: a few small Jacobi
+		# steps apart from close neighbours, each followed by pushes off
+		# the road, so a neighbour never shoves a pad onto the road.
+		for it in 12:
+			var push := []
+			push.resize(n)
+			push.fill(Vector2.ZERO)
+			var moved := false
+			for p in pairs:
+				var i: int = p[0]
+				var j: int = p[1]
+				var need: float = _pad_r(k[i]) + _pad_r(k[j]) + PAD_GAP
+				var v: Vector2 = c[i] - c[j]
+				var d := v.length()
+				if d < need:
+					var dir: Vector2 = v / d if d > 0.01 else (all[i].pos - all[j].pos).normalized()
+					push[i] += dir * (need - d) * 0.5
+					push[j] -= dir * (need - d) * 0.5
+			for i in n:
+				if push[i].length() > 0.01:
+					moved = true
+					c[i] = all[i].pos + (c[i] + push[i] * 0.6 - all[i].pos).limit_length(PAD_SHIFT)
+			for sub in 4:
+				for i in n:
+					var need: float = _pad_r(k[i]) + 1.0
+					var rp := Vector2.ZERO
+					for r in rects:
+						var q: Vector2 = (c[i] as Vector2).clamp(r.position, r.end)
+						var d: float = c[i].distance_to(q)
+						if d > 0.01 and d < need:
+							rp += (c[i] - q) / d * (need - d)
+					if rp.length() > 0.01:
+						moved = true
+						c[i] = all[i].pos + (c[i] + rp * 0.6 - all[i].pos).limit_length(PAD_SHIFT)
+			if not moved:
+				break
+		# Then shrink what still does not fit, by half the shortfall each
+		# round (so the centres get another go), all of it in the last.
+		var rate := 1.0 if rnd == 5 else 0.5
+		for i in n:
+			var kr := _pad_k_road(_road_gap(c[i]))
+			if kr < k[i]:
+				k[i] = maxf(PAD_MIN, lerpf(k[i], kr, rate))
+		for p in pairs:
+			var i: int = p[0]
+			var j: int = p[1]
+			var over: float = _pad_r(k[i]) + _pad_r(k[j]) + PAD_GAP - c[i].distance_to(c[j])
+			if over > 0.0:
+				var dk := over * rate / 2.0 / PAD_EDGE
+				k[i] = maxf(PAD_MIN, k[i] - dk)
+				k[j] = maxf(PAD_MIN, k[j] - dk)
+	# A pocket packed solid (the road pushing pads into each other): a
+	# pair still short of the gap at PAD_MIN shrinks a little more, to
+	# PAD_JAM at most.
+	for p in pairs:
+		var i: int = p[0]
+		var j: int = p[1]
+		var over: float = _pad_r(k[i]) + _pad_r(k[j]) + PAD_GAP - c[i].distance_to(c[j])
+		if over > 0.0:
+			k[i] = maxf(PAD_JAM, k[i] - over / 2.0 / PAD_EDGE)
+			k[j] = maxf(PAD_JAM, k[j] - over / 2.0 / PAD_EDGE)
+	# Last resort: ease both pads of a pair still short of the gap back
+	# toward their towers. Towers stand TOWER_SPACING apart, and two
+	# PAD_JAM pads there keep the gap, so no pad ever draws over another.
+	var eased := {}
+	for it in 24:
+		var any := false
+		for p in pairs:
+			var i: int = p[0]
+			var j: int = p[1]
+			if c[i].distance_to(c[j]) < _pad_r(k[i]) + _pad_r(k[j]) + PAD_GAP - 0.05:
+				any = true
+				eased[i] = true
+				eased[j] = true
+				c[i] = (c[i] as Vector2).lerp(all[i].pos, 0.25)
+				c[j] = (c[j] as Vector2).lerp(all[j].pos, 0.25)
+		if not any:
+			break
+	# Eased back toward the road, a pad may shrink to PAD_JAM to clear it.
+	for i in eased:
+		var g := _road_gap(c[i])
+		k[i] = minf(k[i], maxf(PAD_JAM, (g - PAD_LINE) / PAD_EDGE))
+	for i in n:
+		var fit := {"c": c[i], "k": k[i], "room": INF, "away": Vector2.ZERO, "touch": false}
+		var near := _road_near(c[i])
+		var g: float = c[i].distance_to(near)
+		if g < PAD_GLOW + 6.0:
+			if g > 0.01:
+				fit.away = (c[i] - near) / g
+			fit.room = g - 0.5
+			fit.touch = PAD_EDGE * k[i] > g - 0.5
+		# The glow and shadow never reach into a neighbour's ring either.
+		for p in pairs:
+			if p[0] == i or p[1] == i:
+				var o: int = p[1] if p[0] == i else p[0]
+				fit.room = minf(fit.room, c[i].distance_to(c[o]) - _pad_r(k[o]) - 0.5)
+		fit.room = maxf(fit.room, _pad_r(k[i]))
+		_pad_fits.append(fit)
+	return _pad_fits
+
+
+## Where the tower standing at sim position `p` is drawn (its pad's
+## centre), or `p` itself when no tower stands there.
+func _drawn_at(p: Vector2) -> Vector2:
+	for i in _pad_towers.size():
+		if _pad_towers[i].pos == p and i < _pad_fits.size():
+			return _pad_fits[i].c
+	return p
+
+
+func _pad_fit(t: Dictionary) -> Dictionary:
+	var fits := _pad_layout()
+	for i in _pad_towers.size():
+		if is_same(_pad_towers[i], t):
+			return fits[i]
+	return {"c": t.pos, "k": 1.0, "room": INF, "away": Vector2.ZERO, "touch": false}
 
 
 var clip_pads := true        ## Off only for art line-ups that stand towers on the road.
@@ -1403,7 +1543,7 @@ func _draw_scatter(s: Side) -> void:
 	if not scatter.has(s.id):
 		scatter[s.id] = _make_scatter(s)
 	for d in scatter[s.id]:
-		if d.kind in ["stripe", "tuft", "flowers", "stones"]:
+		if d.kind in ["tuft", "flowers", "stones"]:
 			_draw_ground_detail(d)
 			continue
 		if d.kind == "scuff":
@@ -1466,8 +1606,7 @@ func _make_scatter(s: Side) -> Array:
 
 ## Low ground detail for the open lawn inside the path loops: painted
 ## grass tufts (filled blades, darker green at the root to yellow-green at
-## the tip), a few small flower clusters, flat stones and light mown
-## stripes. Purely visual and flat (only a faint shadow), at low contrast,
+## the tip), a few small flower clusters and flat stones. Purely visual and flat (only a faint shadow), at low contrast,
 ## drawn under everything: towers build right over them and troops walk
 ## over them, so they may sit on buildable lawn. Never on the road or its
 ## trodden edge, near a base or on the map's decor.
@@ -1477,7 +1616,7 @@ func _make_ground_detail(s: Side, taken: Array) -> Array:
 	var out := []
 	var field: Rect2 = s.field.grow(-18.0)
 	var half := Balance.PATH_WIDTH / 2.0
-	var kinds := ["tuft", "stripe", "flowers", "tuft", "stones", "tuft", "stripe", "tuft"]
+	var kinds := ["tuft", "flowers", "tuft", "stones", "tuft", "tuft"]
 	var flower_cols := [Color("f4efe0"), Color("f2d65c"), Color("e9b7d0"), Color("c9b8f0")]
 	var lane_gap := func(p: Vector2) -> float:
 		var d := INF
@@ -1485,29 +1624,22 @@ func _make_ground_detail(s: Side, taken: Array) -> Array:
 			d = minf(d, o.lane.distance_to(p))
 		return d
 	for tries in 1500:
-		if out.size() >= 30:
+		if out.size() >= 24:
 			break
 		var p := Vector2(rng.randf_range(field.position.x, field.end.x), rng.randf_range(field.position.y, field.end.y))
 		if lane_gap.call(p) < half + 20.0 or p.distance_to(s.base_pos()) < 64.0 \
 				or p.distance_to(s.lane.points[0]) < 50.0:
 			continue
 		var kind: String = kinds[out.size() % kinds.size()]
-		# A mown stripe is long: both its ends stay off the road too.
-		var ang := rng.randf_range(-0.12, 0.12)
-		var ends := [p, p + Vector2(32, 0).rotated(ang), p - Vector2(32, 0).rotated(ang)]
 		var clear := true
-		if kind == "stripe":
-			for e in ends:
-				if lane_gap.call(e) < half + 16.0 or not field.has_point(e):
-					clear = false
 		for d in s.decor:
-			if p.distance_to(d.pos) < d.radius + (40.0 if kind == "stripe" else 12.0):
+			if p.distance_to(d.pos) < d.radius + 12.0:
 				clear = false
 		for o in taken:
 			if p.distance_to(o.pos) < 30.0:
 				clear = false
 		for o in out:
-			if p.distance_to(o.pos) < (70.0 if kind == "stripe" or o.kind == "stripe" else 50.0):
+			if p.distance_to(o.pos) < 50.0:
 				clear = false
 		if not clear:
 			continue
@@ -1537,28 +1669,12 @@ func _make_ground_detail(s: Side, taken: Array) -> Array:
 					st.append([p + Vector2(rng.randf_range(-6.0, 6.0), rng.randf_range(-4.0, 4.0)),
 						rng.randf_range(0.07, 0.1), rng.randf_range(-0.5, 0.5), ["rock_a", "rock_c"][rng.randi() % 2]])
 				it.stones = st
-			"stripe":
-				# A light mown stripe, about 60x18, rounded ends.
-				var poly := PackedVector2Array()
-				var hl := rng.randf_range(26.0, 32.0)
-				var hw := rng.randf_range(8.0, 9.5)
-				for q in 24:
-					var t := q / 23.0
-					var aa := PI / 2.0 + t * PI
-					poly.append(p + (Vector2(-hl + hw, 0) + Vector2(cos(aa), sin(aa)) * hw).rotated(ang))
-				for q in 24:
-					var t := q / 23.0
-					var aa := -PI / 2.0 + t * PI
-					poly.append(p + (Vector2(hl - hw, 0) + Vector2(cos(aa), sin(aa)) * hw).rotated(ang))
-				it.poly = poly
 		out.append(it)
 	return out
 
 
 func _draw_ground_detail(d: Dictionary) -> void:
 	match d.kind:
-		"stripe":
-			draw_colored_polygon(d.poly, Color(1, 1, 1, 0.05))
 		"tuft":
 			# A faint soft shadow under the root, then each blade as a filled
 			# taper: #5E9A34 body (a few darker #4A7F2A) to a #A8D45A tip.
@@ -2532,14 +2648,20 @@ func _troop_art(ci: CanvasItem, pos: Vector2, type: String, ours: bool, angle: f
 	_spr_xy(ci, t, pos + off, angle + turn, sc * sx, sc * sy, Color(mod, mod.a * alpha))
 
 
-## A thin dark outline (#1A1410, `w` px: 1.5, a touch less round the
-## small, thin-winged planes) round a unit on the field: its sprite drawn
-## dark eight times, offset round a circle, under the sprite.
+## A thin, soft dark outline (#1A1410, about 70%) round a unit on the
+## field, its width scaled to the sprite: 1.5 px round small figures,
+## down to 1.0 px round big ones (40 px and up, the tanks), and at most
+## `w` (the thin-winged planes). The sprite is drawn dark twelve times,
+## faint, offset round a circle under it: where the copies overlap the
+## line builds to full strength, at its outer edge it fades, so the
+## line is smooth and never stepped.
 func _unit_outline(ci: CanvasItem, t: Texture2D, pos: Vector2, angle: float, sx: float, sy: float,
 		alpha: float, w := 1.5) -> void:
-	var col := Color(0.102, 0.078, 0.063, 0.85 * alpha)
-	for i in 8:
-		_spr_xy(ci, t, pos + Vector2.RIGHT.rotated(i * TAU / 8.0) * w, angle, sx, sy, col)
+	var px := maxf(t.get_width(), t.get_height()) * maxf(absf(sx), absf(sy))
+	var ow := minf(w, lerpf(1.5, 1.0, clampf((px - 28.0) / 12.0, 0.0, 1.0)))
+	var col := Color(0.102, 0.078, 0.063, 0.27 * alpha)
+	for i in 12:
+		_spr_xy(ci, t, pos + Vector2.RIGHT.rotated((i + 0.5) * TAU / 12.0) * ow, angle, sx, sy, col)
 
 
 ## Visual-only data for a troop (never read by the sim), made once, front
@@ -2894,13 +3016,16 @@ func _draw_effects() -> void:
 		var k: float = e.ttl / e.max
 		match e.kind:
 			"shot":
-				var p: Vector2 = e.pos.lerp(e.from, clampf(k, 0.0, 1.0))
-				var dir: Vector2 = (e.pos - e.from).normalized()
+				# From the turret as drawn (its pad may sit a few px off the
+				# tower's sim position, see _pad_layout).
+				var from := _drawn_at(e.from)
+				var p: Vector2 = e.pos.lerp(from, clampf(k, 0.0, 1.0))
+				var dir: Vector2 = (e.pos - from).normalized()
 				if e.tower == "sniper":
 					# A long, fast gold tracer from the long barrel.
 					var tail: Vector2 = p - dir * 46.0
-					if (tail - e.from).dot(dir) < 0.0:
-						tail = e.from
+					if (tail - from).dot(dir) < 0.0:
+						tail = from
 					draw_line(tail, p, Color(1.0, 0.85, 0.45, 0.45), 5.0, true)
 					draw_line(tail.lerp(p, 0.4), p, Color(1.0, 0.97, 0.85), 2.0, true)
 					draw_circle(p, 2.5, Color.WHITE)
@@ -2918,24 +3043,24 @@ func _draw_effects() -> void:
 				draw_circle(e.pos, e.radius * (1.1 - k * 0.3), Color(0.6, 0.9, 1.0, k * 0.35))
 				_spr(self, tex.spark, e.pos, k * 3.0, 0.3, Color(0.8, 0.95, 1.0, k))
 			"bounty":
-				# Bright gold with a dark rim for our kills; the computer's
-				# are smaller, in its income green on a dark green rim.
-				# Full strength until the last 40%, then a quick fade.
-				var a := clampf(k / 0.4, 0.0, 1.0)
+				# "+N" on a small dark pill (#10151F, like the gate's "+N"),
+				# so it reads on lawn and path alike: bright gold for our
+				# kills; the computer's smaller, in its income green. Full
+				# strength until the last 20%, then the pill and text fade
+				# out quickly together.
+				var a := clampf(k / 0.2, 0.0, 1.0)
 				var ours: bool = e.side == me.id
 				var at: Vector2 = e.pos + Vector2(0, -16 - (1.0 - k) * 20)
 				var txt := "+%d" % e.amount
-				if ours:
-					Gfx.text(self, at, txt, 18, Color(Color("ffd84a"), a), Gfx.title_font,
-						HORIZONTAL_ALIGNMENT_CENTER, 5)
-				else:
-					# Pale green on a solid dark rim (16px, about 2.5px each
-					# side), so it never reads olive on the lawn.
-					at.x -= Gfx.width(txt, 16, Gfx.title_font) / 2.0
-					draw_string_outline(Gfx.title_font, at, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 5,
-						Color(Color("0f1a0d"), a))
-					draw_string(Gfx.title_font, at, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 16,
-						Color(Color("b8f59a"), a))
+				var fs := 17 if ours else 15
+				var pw := Gfx.width(txt, fs, Gfx.title_font) + 10.0
+				var ph := fs + 5.0
+				var pr := Rect2(Vector2(at.x - pw / 2.0, at.y - ph / 2.0), Vector2(pw, ph))
+				Gfx.rounded(self, pr.grow(1.5), Color(Color("2a1a10"), 0.45 * a), int(ph / 2.0 + 1.5))
+				Gfx.rounded(self, pr, Color(Color("10151f"), 0.88 * a), int(ph / 2.0))
+				Gfx.text(self, Vector2(at.x, Gfx.baseline(at.y, fs, Gfx.title_font)), txt, fs,
+					Color(Color("ffe27a") if ours else Color("b8f59a"), a), Gfx.title_font,
+					HORIZONTAL_ALIGNMENT_CENTER, 0)
 			"hit_base":
 				draw_arc(e.pos, 36 + (1.0 - k) * 30, 0, TAU, 40, Color(Gfx.BAD, k), 5, true)
 			"heal":
@@ -3491,13 +3616,21 @@ func _paint_troop_button(b: Button, st: Dictionary, type: String) -> void:
 	# are the same build of card in steel blue (_paint_steel).
 	var r := _paint_box(b, "button_blue", st, 0.0, Color(0, 0, 0, 0), not afford)
 	var bar := r
-	var ox := floorf(maxf(0.0, r.size.x - TROOP_W) / 2.0)
-	r = Rect2(r.position.x + ox, r.position.y, r.size.x - ox * 2.0, r.size.y)
-	# Token centered on the name + price block.
-	var icon_c := Vector2(r.position.x + 24, r.position.y + 29)
+	# Cards a little wider than TROOP_W keep the same layout, centered; the
+	# wide cards of the two-row tray (tablets) share the Build cards' grid
+	# (token centred 37 px in, name and price at 64 px), so both rows line up.
+	var lx := 24.0
+	var tx0 := 48.0
+	if two_rows and r.size.x > TROOP_W + 30.0:
+		lx = 14.0 + 23.0
+		tx0 = 64.0
+	else:
+		var ox := floorf(maxf(0.0, r.size.x - TROOP_W) / 2.0)
+		r = Rect2(r.position.x + ox, r.position.y, r.size.x - ox * 2.0, r.size.y)
+	var icon_c := Vector2(r.position.x + lx, r.position.y + 29)
 	var tk := 0.92
 	_troop_art(b, icon_c, type, true, -PI / 2.0, tk, Color.WHITE, 1.0 if afford else 0.6, false, true)
-	var tx := r.position.x + 48
+	var tx := r.position.x + tx0
 	var size := Gfx.fit_size(spec.name, r.end.x - 6 - tx, 15, 14)
 	Gfx.text(b, Vector2(tx, r.position.y + 23), spec.name, size,
 		Color.WHITE if afford else Color("9fb3c8"), null, HORIZONTAL_ALIGNMENT_LEFT, 4 if afford else 0)

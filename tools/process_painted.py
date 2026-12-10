@@ -180,6 +180,12 @@ STRETCH = {"sniper_1": 0.33, "sniper_2": 0.45, "cannon_2": 0.56}
 # Turrets that pivot on the centre of their body, not its deepest point
 # (see mount): the v5 Sniper domes.
 BODY_CENTRE = {"sniper_1", "sniper_2", "sniper_3"}
+# Turrets whose pivot is moved this share of the way from the dome's
+# centre toward the barrel's line (see barrel_x): Sniper L1's barrel is
+# painted in perspective, off the dome's middle, so it swung off-centre
+# round the pad. 0.6 splits it: the barrel and the dome each sit about 3
+# px off the pad centre (was 6 px for the barrel), so neither reads off.
+BARREL_CENTRE = {"sniper_1": 0.6}
 # Turrets whose dark steel is lifted (gain, gamma; see lift).
 LIFT = {"sniper_1": (1.06, 0.94), "sniper_2": (1.06, 0.94), "sniper_3": (1.06, 0.94),
         "cannon_3": (1.06, 0.86)}
@@ -187,6 +193,11 @@ LIFT = {"sniper_1": (1.06, 0.94), "sniper_2": (1.06, 0.94), "sniper_3": (1.06, 0
 # after LIFT (see warm_rim): Cannon L3's dark spoked wheel otherwise loses
 # the bright bronze silhouette L1 and L2 have.
 WARM_RIM = {"cannon_3"}
+# Turrets whose fine painted detail is calmed (see calm_detail: local
+# contrast kept, blur sigma in texels), before WARM_RIM: Cannon L3's
+# spoked wheel and bolts read as noise at 1x; its silhouette, outline,
+# gold brackets and long barrel (its L3 read) are untouched.
+CALM = {"cannon_3": (0.8, 1.2)}
 # Turrets built from more than one painting, so each level grows its
 # silhouette (not only its rim colour): output -> parts pasted over the
 # raw cut-out (and over the original, which fills the cut's holes) before
@@ -522,6 +533,17 @@ def stretch_barrel(im, ratio):
     return new
 
 
+def barrel_x(im, cy):
+    """The x of the barrel's line (the art points up): the mean column of
+    the rows above the mount narrower than a third of the widest row
+    (the barrel and its muzzle brake, not the dome)."""
+    a = np.asarray(im.getchannel("A")) > 128
+    count = a.sum(1)
+    rows = (np.arange(a.shape[0]) < cy) & (count > 0) & (count < count.max() * 0.35)
+    ys, xs = np.nonzero(a & rows[:, None])
+    return float(xs.mean()) if len(xs) else None
+
+
 def lift(im, gain, gamma):
     """Brighten the dark steel (value * gain, mids lifted by gamma), so a
     gunmetal dome reads raised and lit, not as a hole in the pad."""
@@ -532,6 +554,23 @@ def lift(im, gain, gamma):
     out = Image.fromarray(hsv.astype(np.uint8), "HSV").convert("RGBA")
     out.putalpha(al)
     return out
+
+
+def calm_detail(im, keep, sigma):
+    """Soften small detail: inside the shape (3 texels in from its edge,
+    so the dark outline stays crisp) the colour is pulled toward an
+    alpha-weighted blur, keeping `keep` of the local contrast, and the
+    tones are pulled 6% toward the mean, so the parts read as one."""
+    a = np.asarray(im).astype(np.float32)
+    al = a[..., 3] / 255.0
+    w = ndimage.gaussian_filter(al, sigma)
+    blur = np.stack([ndimage.gaussian_filter(a[..., i] * al, sigma) for i in range(3)], -1) / np.maximum(w, 1e-4)[..., None]
+    inner = ndimage.distance_transform_edt(al > 0.5) > 3.0
+    soft = blur + (a[..., :3] - blur) * keep
+    mean = a[..., :3][inner].mean(0)
+    soft = soft + (mean - soft) * 0.06
+    a[..., :3] = np.where(inner[..., None], soft, a[..., :3])
+    return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8), "RGBA")
 
 
 def warm_rim(im, color=(255, 204, 96), sat=1.05):
@@ -701,9 +740,10 @@ def rehue(im, hue, lo=165.0, hi=215.0):
     return res
 
 
-def turret(raw, face, orig, rim=False, stretch=None, body=False, tone=False):
+def turret(raw, face, orig, rim=False, stretch=None, body=False, tone=False, centre=0.0):
     mount.body = body
     turret.tone = tone
+    turret.centre = centre
     try:
         return _turret(raw, face, orig, rim, stretch)
     finally:
@@ -728,6 +768,11 @@ def _turret(raw, face, orig, rim, stretch):
     if stretch:
         im = stretch_barrel(im, stretch)
     cx, cy, r_in = mount(im)
+    shift = 0.0
+    if turret.centre:
+        bx = barrel_x(im, cy)
+        shift = (bx - cx) * turret.centre if bx is not None else 0.0
+        cx = int(round(cx + shift))
     ys, xs = np.nonzero(np.asarray(im.getchannel("A")) > 16)
     reach = np.sqrt((xs - cx) ** 2 + (ys - cy) ** 2).max() + 2
     box = (int(cx - reach), int(cy - reach), int(cx + reach), int(cy + reach))
@@ -735,6 +780,8 @@ def _turret(raw, face, orig, rim, stretch):
     # Bake at TURRET_REACH world px (the most the game draws it), at PX.
     scale = TURRET_REACH * PX / reach
     turret.info = "turn %.0f  mount/reach %.2f" % (turn, r_in / reach)
+    if shift:
+        turret.info += "  pivot to barrel %+.1f px" % (shift * scale / PX)
     # Pad so the outline has room, then a crisp dark rim round the turret:
     # it lifts it off the stone pad, which is close in color.
     out = fit(im, scale)
@@ -908,9 +955,12 @@ def main():
         if want(name):
             craw, corig = compose(name, cut(raw, cache, src), original(raw, src), cache)
             img, reach = turret(craw, face, corig, name in RIM_LIGHT,
-                                STRETCH.get(name), name in BODY_CENTRE, name in BARREL_TONE)
+                                STRETCH.get(name), name in BODY_CENTRE, name in BARREL_TONE,
+                                BARREL_CENTRE.get(name, 0.0))
             if name in LIFT:
                 img = lift(img, *LIFT[name])
+            if name in CALM:
+                img = calm_detail(img, *CALM[name])
             if name in WARM_RIM:
                 img = warm_rim(img)
             if name in REHUE:
@@ -923,7 +973,8 @@ def main():
             if name in BRASS_TRIM:
                 mraw, morig = compose(name, cut(raw, cache, src), original(raw, src), cache, True)
                 marked, _ = turret(mraw, face, morig, name in RIM_LIGHT,
-                                   STRETCH.get(name), name in BODY_CENTRE, name in BARREL_TONE)
+                                   STRETCH.get(name), name in BODY_CENTRE, name in BARREL_TONE,
+                                   BARREL_CENTRE.get(name, 0.0))
                 brass_trim(img, marked).save(os.path.join(out, name + "_trim.png"), optimize=True)
             report[-1] += "  reach %.1f  %s" % (reach, turret.info)
     for name, (src, world) in ROUND.items():
