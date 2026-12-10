@@ -101,7 +101,7 @@ func is_valid_spot(side: Side, pos: Vector2) -> bool:
 	if pos.distance_to(side.base_pos()) < 30.0 + r:
 		return false
 	for t in side.towers:
-		if t.pos.distance_to(pos) < Balance.TOWER_SPACING:
+		if t.pos.distance_to(pos) < r * 2.0:
 			return false
 	for d in side.decor:
 		if d.pos.distance_to(pos) < d.radius + r:
