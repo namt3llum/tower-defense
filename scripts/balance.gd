@@ -97,6 +97,76 @@ const TROOPS := {
 }
 
 
+## Wild monster waves: they come down BOTH lanes on a fixed clock, the
+## same monsters for both players, whatever anyone summons. They don't
+## raise anyone's income, so every gold spent on troops is gold not spent
+## holding them off. A monster that gets through costs `damage` lives.
+## Monster hp grows with the clock like troops (HP_GROWTH_PER_MIN) and
+## again with every wave (WAVE_GROWTH).
+const WAVE_FIRST := 20.0       ## Seconds until the first wave.
+const WAVE_INTERVAL := 30.0    ## Seconds between waves.
+const WAVE_SPACING := 0.55     ## Seconds between monsters of a wave entering.
+const WAVE_GROWTH := 0.05      ## Extra hp share per wave already sent.
+## Each wave: [monster type, count] groups, entering in this order.
+const WAVES := [
+	[["slime", 4]],
+	[["slime", 6]],
+	[["wolf", 4], ["slime", 3]],
+	[["beetle", 3], ["slime", 3]],
+	[["ogre", 1], ["slime", 4]],
+	[["bat", 7]],
+	[["wolf", 5], ["beetle", 3]],
+	[["slime", 6], ["bat", 6]],
+	[["ogre", 1], ["beetle", 4], ["wolf", 4]],
+	[["troll", 1], ["ogre", 1], ["bat", 6]],
+]
+## The monsters. Same fields as TROOPS (bounty: gold for the defender).
+const MONSTERS := {
+	"slime": {
+		"name": "Slime", "hp": 54.0, "speed": 52.0, "armor": 0.0,
+		"bounty": 5, "damage": 1, "size": 9.0, "blurb": "slow blob",
+	},
+	"wolf": {
+		"name": "Wolf", "hp": 46.0, "speed": 105.0, "armor": 0.0,
+		"bounty": 5, "damage": 1, "size": 10.0, "blurb": "fast pack hunter",
+	},
+	"beetle": {
+		"name": "Beetle", "hp": 80.0, "speed": 48.0, "armor": 4.0,
+		"bounty": 8, "damage": 1, "size": 11.0, "blurb": "hard shell",
+	},
+	"bat": {
+		"name": "Bat", "hp": 28.0, "speed": 92.0, "armor": 0.0,
+		"bounty": 3, "damage": 1, "size": 8.0, "blurb": "flies in a flock",
+	},
+	"ogre": {
+		"name": "Ogre", "hp": 380.0, "speed": 36.0, "armor": 1.0,
+		"bounty": 30, "damage": 3, "size": 15.0, "blurb": "huge and slow",
+	},
+	"troll": {
+		"name": "Troll Chief", "hp": 600.0, "speed": 34.0, "armor": 3.0,
+		"bounty": 40, "damage": 4, "size": 16.0, "blurb": "boss",
+	},
+}
+
+
+## The stats of anything walking a lane: a summoned troop or a monster.
+static func unit(type: String) -> Dictionary:
+	return TROOPS[type] if TROOPS.has(type) else MONSTERS[type]
+
+
+static func is_monster(type: String) -> bool:
+	return MONSTERS.has(type)
+
+
+## The groups of wave n (0-based), and its extra hp multiplier.
+static func wave(n: int) -> Array:
+	return WAVES[n % WAVES.size()]
+
+
+static func wave_hp_k(n: int) -> float:
+	return 1.0 + WAVE_GROWTH * n
+
+
 static func tower_cost(owned: int, type: String) -> int:
 	return int(round(TOWERS[type].cost * pow(1.0 + TOWER_COST_GROWTH, owned)))
 
