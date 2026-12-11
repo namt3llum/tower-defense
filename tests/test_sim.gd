@@ -43,13 +43,39 @@ func _test_rules() -> void:
 
 	# Undefended troop reaches the base and costs a life.
 	var sim2 := Sim.new()
+	sim2.waves_enabled = false
 	sim2.summon(sim2.sides[1], "runner")
 	for i in 2000:
 		sim2.step(0.05)
 	check(sim2.sides[0].lives == Balance.START_LIVES - 1, "leaked troop costs a life")
 
+	# Monster waves come down both lanes on the clock, the same for both,
+	# without anyone summoning, and don't change income.
+	var sw := Sim.new()
+	var inc0 := sw.sides[0].income
+	for i in int((Balance.WAVE_FIRST + 0.2) / 0.05):
+		sw.step(0.05)
+	check(sw.wave_index == 1, "first wave sent on time")
+	var w0 := sw.sides[0].troops.size() + sw.sides[0].wave_queue.size()
+	var w1 := sw.sides[1].troops.size() + sw.sides[1].wave_queue.size()
+	var want := 0
+	for g in Balance.WAVES[0]:
+		want += g[1]
+	check(w0 == want and w1 == want, "wave is the same on both lanes")
+	check(sw.sides[0].troops.all(func(t): return t.wild), "wave units are monsters")
+	check(sw.sides[0].income == inc0, "waves don't raise income")
+	for i in int(Balance.WAVE_INTERVAL / 0.05):
+		sw.step(0.05)
+	check(sw.wave_index == 2, "second wave after the interval")
+	# Undefended, monsters leak and cost lives.
+	var lives := sw.sides[0].lives
+	for i in 2000:
+		sw.step(0.05)
+	check(sw.sides[0].lives < lives and sw.sides[0].monsters_leaked > 0, "leaked monsters cost lives")
+
 	# A tower kill pays a bounty.
 	var sim3 := Sim.new()
+	sim3.waves_enabled = false
 	var me3 := sim3.sides[0]
 	sim3.summon(sim3.sides[1], "runner")
 	me3.gold = 1000
@@ -67,6 +93,7 @@ func _test_rules() -> void:
 
 	# Upgrades and selling.
 	var sim4 := Sim.new()
+	sim4.waves_enabled = false
 	var me4 := sim4.sides[0]
 	me4.gold = 1000
 	sim4.build(me4, "gun", spot)
@@ -83,6 +110,7 @@ func _test_rules() -> void:
 
 	# Swarm sends several troops; armor blunts weak hits; frost slows.
 	var sim5 := Sim.new()
+	sim5.waves_enabled = false
 	sim5.summon(sim5.sides[1], "swarm")
 	check(sim5.sides[0].queue.size() == Balance.TROOPS.swarm.count, "swarm queues several troops")
 	check(Balance.hit_damage(7.0, 5.0) < 3.0 and Balance.hit_damage(48.0, 4.0) == 44.0, "armor")
@@ -92,6 +120,7 @@ func _test_rules() -> void:
 
 	# Medics heal hurt troops nearby; snipers shoot medics first.
 	var sim6 := Sim.new()
+	sim6.waves_enabled = false
 	var lane6 := sim6.sides[0]
 	sim6.summon(sim6.sides[1], "brute")
 	sim6.summon(sim6.sides[1], "medic")

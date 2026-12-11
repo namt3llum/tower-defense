@@ -52,7 +52,7 @@ import numpy as np
 from PIL import Image, ImageFilter
 from scipy import ndimage
 
-PX = 2.0  # Texels per world pixel for every sprite (the game draws at 1/PX: on a
+PX = float(os.environ.get("PAINT_PX", "2.0"))  # Texels per world pixel for every sprite (the game draws at 1/PX: on a
 # 1:1 screen that is exactly mip level 1, so sprites stay crisp).
 
 # Picks: raw subject -> output. "face" is where the raw art points

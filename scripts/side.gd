@@ -14,6 +14,8 @@ var towers: Array = []     ## Array of Dictionary
 var troops: Array = []     ## Array of Dictionary (enemy troops on our lane)
 var queue: Array = []          ## Enemy troops waiting to enter our lane.
 var spawn_timer := 0.0
+var wave_queue: Array = []     ## Monsters of the current wave waiting to enter.
+var wave_timer := 0.0
 var color := Color.WHITE
 ## Trees and rocks: {kind, pos, radius, angle, scale}. Nothing builds on them.
 var decor: Array = []
@@ -25,6 +27,8 @@ var sent_by_type := {}
 var kills := 0
 var gold_earned := 0  ## From drops and bounties.
 var leaked_by_type := {}  ## Enemy troops that reached our base, by type.
+var monster_kills := 0
+var monsters_leaked := 0
 
 
 func base_pos() -> Vector2:

@@ -31,6 +31,8 @@ var skill := 0.7
 ##   builder:  loves upgrades, attacks with knights and brutes.
 const STYLES := ["balanced", "turtle", "rusher", "builder"]
 var style := "balanced"
+## For balance tests: scales how much defense the AI wants (1 = normal).
+var defense_k := 1.0
 ## Rushers save for a wave this big (gold) before attacking.
 var _wave_target := 0
 
@@ -118,13 +120,20 @@ func _choose_plan() -> String:
 		incoming_hp += t.hp
 		danger = maxf(danger, t.dist / side.lane.length)
 	var dps := side.total_dps()
-	var wanted_dps := 8.0 + enemy_hp_rate * 0.55 + incoming_hp * 0.04
+	# The monster waves come whatever the opponent does: keep enough dps
+	# to clear the next one.
+	var wave_hp := 0.0
+	for g in sim.next_wave():
+		wave_hp += Balance.MONSTERS[g[0]].hp * g[1]
+	wave_hp *= sim.hp_multiplier() * Balance.wave_hp_k(sim.wave_index)
+	var wanted_dps := 8.0 + enemy_hp_rate * 0.55 + incoming_hp * 0.04 + wave_hp * WAVE_DPS
 	match style:
 		"turtle": wanted_dps *= 1.05
 		"rusher": wanted_dps *= 0.9
 	# Weaker AIs misjudge how much defense they need, usually overbuilding
 	# it, which starves their attack.
 	wanted_dps *= 1.0 + (1.0 - skill) * _rng.randf_range(-0.3, 0.9)
+	wanted_dps *= DEFENSE_BASE * defense_k
 	if danger > 0.75 and incoming_hp > dps * 3.0:
 		wanted_dps *= 1.3
 
@@ -192,7 +201,7 @@ func _tower_type() -> String:
 	for k in Balance.TROOPS:
 		seen[k] = 0.0
 	for t in side.troops:
-		seen[t.type] += 1.0
+		seen[_like(t.type)] += 1.0
 	for q in side.queue:
 		seen[q.type] += 1.0
 	seen.swarm /= 3.0
@@ -238,6 +247,22 @@ func _troop_plan(queued: int) -> String:
 		if side.gold < Balance.TROOPS[type].cost and type != "runner":
 			w[type] *= 0.3
 	return _weighted(w)
+
+
+## Overall scale on the defense the AI wants. Tuned with
+## tests/wave_report.gd so the normal AI sits near the best defense level:
+## less defense leaks too many monsters, more starves its attack.
+const DEFENSE_BASE := 0.75
+## Dps the AI wants per point of hp in the next monster wave.
+const WAVE_DPS := 0.03
+const LIKE := {"slime": "runner", "wolf": "runner", "beetle": "knight", "bat": "swarm",
+	"ogre": "brute", "troll": "brute"}
+
+
+## The troop type a unit counts as when choosing towers (monsters map to
+## the troop they are most like).
+func _like(type: String) -> String:
+	return LIKE.get(type, type)
 
 
 func _tower_counts() -> Dictionary:
