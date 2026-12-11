@@ -35,7 +35,7 @@ Steps:
     taken back out (so no light halo on grass).
   * Each sprite is turned so it faces a fixed way (units face +x, turrets
     face up, as the game rotates them), cropped, and downscaled with
-    Lanczos to 2 texels per world pixel (crisp on high-DPI screens).
+    Lanczos to PX (4) texels per world pixel (crisp on high-DPI screens).
     The game draws them at a scale of 1 / PX.
   * Team colors: units and the keep are painted with blue accents (player);
     a *_foe copy hue-shifts just the blue pixels to red, unless the unit
@@ -52,7 +52,7 @@ import numpy as np
 from PIL import Image, ImageFilter
 from scipy import ndimage
 
-PX = float(os.environ.get("PAINT_PX", "2.0"))  # Texels per world pixel for every sprite (the game draws at 1/PX: on a
+PX = float(os.environ.get("PAINT_PX", "4.0"))  # Texels per world pixel for every sprite (the game draws at 1/PX: on a
 # 1:1 screen that is exactly mip level 1, so sprites stay crisp).
 
 # Picks: raw subject -> output. "face" is where the raw art points
@@ -69,12 +69,12 @@ UNITS = {
 # no team colors (painted in greens, purples and bone, never blue or red),
 # saved as monster_NAME.png facing +x like the troops.
 MONSTERS = {
-    "monster_slime": ("v6:slime_s1", 0, 30),
-    "monster_wolf": ("v6:wolf_s1", 0, 40),
-    "monster_beetle": ("v6:beetle_s1", 0, 36),
-    "monster_bat": ("v6:bat_s1", 0, 36),
-    "monster_ogre": ("v6:ogre_s1", 0, 52),
-    "monster_troll": ("v6:ogre_alt_s1", 0, 56),
+    "monster_slime": ("v6:slime_s6", 0, 30),
+    "monster_wolf": ("v6:wolf_s3", 180, 40),
+    "monster_beetle": ("v6:beetle_s3", 0, 38),
+    "monster_bat": ("v6:bat_s3", 0, 38),
+    "monster_ogre": ("v6:ogre_s2", 0, 52),
+    "monster_troll": ("v6:ogre_alt_s3", 0, 56),
 }
 # Turrets (set 2: real barrels/crystals past the mount). "face" is where
 # the barrel points in the raw art, or "auto": found from the pixels

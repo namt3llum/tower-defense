@@ -1244,6 +1244,13 @@ func _draw() -> void:
 		if pair[1].level > 1:
 			var f: Dictionary = fits[pair[1]]
 			_rim_pips(f.c, pair[1].level, pair[1].aim, f.k, f.away)
+	# Footfall dust lies on the ground, under the units.
+	for e in fx:
+		if e.kind == "dust":
+			var dk: float = e.t / e.life
+			for i in 3:
+				var o: Vector2 = Vector2(cos(i * 2.1 + e.pos.x), sin(i * 2.1 + e.pos.y)) * e.r * 0.6 * (0.5 + dk)
+				draw_circle(e.pos + o, e.r * (0.5 + 0.8 * dk), Color(0.86, 0.78, 0.62, 0.32 * (1.0 - dk)))
 	# Ground troops, then the planes flying over them.
 	# Within a lane the troop furthest along is drawn last, so a column
 	# reads front to back like a marching line.
@@ -1264,11 +1271,6 @@ func _draw() -> void:
 		match e.kind:
 			"gate":
 				draw_arc(e.pos, 10.0 + 22.0 * k, 0, TAU, 28, Color(e.team, 0.9 * (1.0 - k)), 4.0 * (1.0 - k) + 1.0, true)
-			"dust":
-				# A soft puff that swells and fades.
-				for i in 3:
-					var o: Vector2 = Vector2(cos(i * 2.1 + e.pos.x), sin(i * 2.1 + e.pos.y)) * e.r * 0.6 * (0.5 + k)
-					draw_circle(e.pos + o, e.r * (0.5 + 0.8 * k), Color(0.86, 0.78, 0.62, 0.32 * (1.0 - k)))
 			"smoke":
 				# Muzzle smoke: drifts along `vel`, grows and thins out.
 				var sp: Vector2 = e.pos + e.vel * e.t
@@ -2828,7 +2830,7 @@ func _troop_art(ci: CanvasItem, pos: Vector2, type: String, ours: bool, angle: f
 				ci.draw_line(a, a - heading * (8.0 - absf(o) * 0.6) * k, Color(1, 1, 1, 0.6 * alpha), 2.0 * k, true)
 		if type in ["runner", "knight", "medic"]:
 			_feet(ci, pos + off, heading, gait if moving else 0.0, half, alpha,
-				Color("2b211a"), 0.15 if type != "knight" else 0.17, moving)
+				Color("4a3626"), 0.13 if type != "knight" else 0.15, moving)
 		elif type == "brute":
 			_treads(ci, pos + off, heading, gait, half, alpha, k)
 		# The figure's own contact shadow.
@@ -2964,10 +2966,6 @@ func _monster_art(ci: CanvasItem, pos: Vector2, type: String, angle: float, k: f
 	_spr_xy(ci, t, at + Vector2(1.0, 2.0) * k, a, sx, sy, Color(0, 0, 0, 0.3 * alpha))
 	_unit_outline(ci, t, at, a, sx, sy, alpha)
 	_spr_xy(ci, t, at, a, sx, sy, Color(mod, mod.a * alpha))
-	if type == "slime" and moving and ci == self:
-		# A glossy highlight that wobbles with the hop.
-		var hl := at + heading.rotated(-2.3) * half * 0.35 * sp
-		ci.draw_circle(hl, 2.0 * k, Color(1, 1, 1, 0.35 * alpha))
 
 
 ## Six thin legs under the Beetle's shell, three a side, moving in the
@@ -3805,8 +3803,12 @@ func _draw_dial() -> void:
 func _draw_wave_chip() -> void:
 	var c := Vector2(ui_size.x / 2.0, 28)
 	var groups := sim.next_wave()
+	# Narrow screens (4:3) have no room for the faces before the computer's
+	# chips: just the countdown and the wave number there.
+	if ui_size.x < 1180.0:
+		groups = []
 	var x := c.x + 38.0
-	var w := 74.0 + groups.size() * 46.0
+	var w := 74.0 + groups.size() * 46.0 + (12.0 if groups.size() > 0 else 0.0)
 	var r := Rect2(x, 8, w, 34)
 	var soon := sim.wave_timer < 5.0
 	var pulse := 0.5 + 0.5 * sin(anim * 10.0) if soon else 0.0
@@ -3822,7 +3824,7 @@ func _draw_wave_chip() -> void:
 	Gfx.text(hud, Vector2(x + 33, Gfx.baseline(rc.y - 7, 11)), "WAVE", 11, Color(WILD.lightened(0.5), 0.9))
 	Gfx.text(hud, Vector2(x + 33, Gfx.baseline(rc.y + 8, 16, Gfx.title_font)), str(sim.wave_index + 1), 16,
 		Color.WHITE, Gfx.title_font)
-	var ix := x + 64.0
+	var ix := x + 78.0
 	for g in groups:
 		var ic := Vector2(ix + 13, rc.y)
 		hud.draw_circle(ic, 13.0, Color(0, 0, 0, 0.25))
@@ -4705,7 +4707,7 @@ func _draw_ov_panel() -> void:
 		"menu":
 			_draw_logo(p, Vector2(w / 2.0, 84))
 			var bullets := [
-				["tower", "Build towers on your side to stop enemy troops."],
+				["tower", "Build towers to stop enemy troops and monster waves."],
 				["troop", "Send troops up the top lane to hit the enemy base."],
 				["coin", "Every troop you send raises your gold per drop."],
 			]

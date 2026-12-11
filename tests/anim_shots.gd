@@ -71,14 +71,16 @@ func _lineup() -> void:
 	main.ai.think_interval = 9999.0
 	var lane: Side = sim.sides[0]
 	var types := ["runner", "knight", "medic", "brute", "swarm", "slime", "wolf", "beetle", "bat", "ogre", "troll"]
-	var d := 40.0
+	# Slowest at the back, so nobody catches up while we watch.
+	types.sort_custom(func(a, b): return Balance.unit(a).speed < Balance.unit(b).speed)
+	var d := 30.0
 	for type in types:
 		var spec := Balance.unit(type)
 		var u: Dictionary = sim._new_unit(lane, {"type": type, "hp": spec.hp * 50.0})
 		u.dist = d
 		u.pos = lane.lane.position_at(d)
 		lane.troops.append(u)
-		d += 46.0
+		d += 62.0
 
 
 ## Every unit dies in turn, one every 8 frames, after a second of walking.

@@ -6,7 +6,7 @@ and CC-BY ones must be credited here and on an in-game credits screen.
 
 | Asset | Where it's used | Author | License | Source |
 |---|---|---|---|---|
-| Painted battlefield art | `assets/sprites/` troops (`troop_*`), towers (`tower_base`, `gun_1`..`sniper_3`), keeps (`hq_*`), trees, bushes, rocks and the lawn, path and river textures (`ground_*.jpg`) | Made for this game: generated with FLUX.1 [schnell] (Apache 2.0 model license) on the owner's PC, processed by `tools/process_painted.py` | CC0 1.0 (made for this game; released under CC0 like the rest) | this repository |
+| Painted battlefield art | `assets/sprites/` troops (`troop_*`), wave monsters (`monster_*`), towers (`tower_base`, `gun_1`..`sniper_3`), keeps (`hq_*`), trees, bushes, rocks and the lawn, path and river textures (`ground_*.jpg`) | Made for this game: generated with FLUX.1 [schnell] (Apache 2.0 model license) on the owner's PC, processed by `tools/process_painted.py` | CC0 1.0 (made for this game; released under CC0 like the rest) | this repository |
 | Tower Defense (top-down) pack | `assets/sprites/` effects only: `blast.png`, `fire.png`, `spark.png`, `debris.png` (128px "Retina" versions) | Kenney (kenney.nl) | CC0 1.0 | https://kenney.nl/assets/tower-defense-top-down |
 | UI Pack | `assets/ui/` (buttons) | Kenney (kenney.nl) | CC0 1.0 | https://kenney.nl/assets/ui-pack |
 | Lilita One | `assets/fonts/LilitaOne-Regular.ttf` (titles, big numbers); license in `assets/fonts/OFL-LilitaOne.txt` | Juan Montoreano | SIL OFL 1.1 | https://fonts.google.com/specimen/Lilita+One |
@@ -24,9 +24,9 @@ otherwise unchanged.
 The painted art was generated as 1024px images on white (four to six seeds
 per subject, in four sets: the second has the turrets with real barrels,
 the tower base and the path texture, the third the twin-barrelled Gun, the
-fourth the lawn; the raw sets are not in the repo).
+fourth the lawn, the sixth the wave monsters; the raw sets are not in the repo).
 `tools/process_painted.py RAW_DIR --raw2 RAW2_DIR --raw3 RAW3_DIR
---raw4 RAW4_DIR` rebuilds every
+--raw4 RAW4_DIR --raw5 RAW5_DIR --raw6 RAW6_DIR` rebuilds every
 painted asset from them: background removal (rembg,
 "isnet-general-use"), baked shadows cut, trimmed and downscaled to 2 texels
 per world pixel, a dark outline on the turrets, a red `_foe` copy of each
