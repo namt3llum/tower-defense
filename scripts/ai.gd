@@ -121,12 +121,13 @@ func _choose_plan() -> String:
 		danger = maxf(danger, t.dist / side.lane.length)
 	var dps := side.total_dps()
 	# The monster waves come whatever the opponent does: keep enough dps
-	# to clear the next one.
+	# to clear the next one. Weaker AIs underrate them.
 	var wave_hp := 0.0
 	for g in sim.next_wave():
 		wave_hp += Balance.MONSTERS[g[0]].hp * g[1]
 	wave_hp *= sim.hp_multiplier() * Balance.wave_hp_k(sim.wave_index)
-	var wanted_dps := 8.0 + enemy_hp_rate * 0.55 + incoming_hp * 0.04 + wave_hp * WAVE_DPS
+	var wanted_dps := 8.0 + enemy_hp_rate * 0.55 + incoming_hp * 0.04 \
+		+ wave_hp * WAVE_DPS
 	match style:
 		"turtle": wanted_dps *= 1.05
 		"rusher": wanted_dps *= 0.9
@@ -252,9 +253,9 @@ func _troop_plan(queued: int) -> String:
 ## Overall scale on the defense the AI wants. Tuned with
 ## tests/wave_report.gd so the normal AI sits near the best defense level:
 ## less defense leaks too many monsters, more starves its attack.
-const DEFENSE_BASE := 0.75
+const DEFENSE_BASE := 0.9
 ## Dps the AI wants per point of hp in the next monster wave.
-const WAVE_DPS := 0.03
+const WAVE_DPS := 0.015
 const LIKE := {"slime": "runner", "wolf": "runner", "beetle": "knight", "bat": "swarm",
 	"ogre": "brute", "troll": "brute"}
 

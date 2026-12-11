@@ -106,7 +106,7 @@ const TROOPS := {
 const WAVE_FIRST := 20.0       ## Seconds until the first wave.
 const WAVE_INTERVAL := 30.0    ## Seconds between waves.
 const WAVE_SPACING := 0.55     ## Seconds between monsters of a wave entering.
-const WAVE_GROWTH := 0.08      ## Extra hp share per wave already sent.
+const WAVE_GROWTH := 0.05      ## Extra hp share per wave already sent.
 ## Each wave: [monster type, count] groups, entering in this order.
 const WAVES := [
 	[["slime", 4]],

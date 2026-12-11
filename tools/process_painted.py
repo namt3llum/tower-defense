@@ -65,6 +65,17 @@ UNITS = {
     "troop_brute": ("brute_s2", 180, 46),
     "troop_swarm": ("swarm_s2", 0, 26),
 }
+# Wild monsters (set 6, td_painted6: the scheduled waves): one copy each,
+# no team colors (painted in greens, purples and bone, never blue or red),
+# saved as monster_NAME.png facing +x like the troops.
+MONSTERS = {
+    "monster_slime": ("v6:slime_s1", 0, 30),
+    "monster_wolf": ("v6:wolf_s1", 0, 40),
+    "monster_beetle": ("v6:beetle_s1", 0, 36),
+    "monster_bat": ("v6:bat_s1", 0, 36),
+    "monster_ogre": ("v6:ogre_s1", 0, 52),
+    "monster_troll": ("v6:ogre_alt_s1", 0, 56),
+}
 # Turrets (set 2: real barrels/crystals past the mount). "face" is where
 # the barrel points in the raw art, or "auto": found from the pixels
 # farthest from the mount centre (the barrel tip), so a slightly tilted
@@ -900,6 +911,7 @@ def main():
     ap.add_argument("--raw3", default="/root/painted3/td_painted3", help="third painted set (v3: picks, the Gun)")
     ap.add_argument("--raw4", default="/root/painted4/td_painted4", help="fourth painted set (v4: picks, the lawn)")
     ap.add_argument("--raw5", default="/root/painted5/td_painted5", help="fifth painted set (v5: picks)")
+    ap.add_argument("--raw6", default="/root/painted6/td_painted6", help="sixth painted set (v6: monsters)")
     ap.add_argument("--foe", action="append", default=[],
                     help="NAME=PICK[@FACE]: a unit's red copy from its own painting (see FOE_UNITS)")
     ap.add_argument("--only", default="", help="comma list of outputs to remake")
@@ -911,6 +923,7 @@ def main():
     raw, cache = args.raw, args.cache
     RAW["v1"], RAW["v2"], RAW["v3"], RAW["v4"] = raw, args.raw2, args.raw3, args.raw4
     RAW["v5"] = args.raw5
+    RAW["v6"] = args.raw6
     foe_units = dict(FOE_UNITS)
     for spec in args.foe:
         name, _, pick = spec.partition("=")
@@ -951,6 +964,9 @@ def main():
             save(unit(cut(raw, cache, src), face, world), name, True, foe)
             if foe is not None:
                 report[-1] += "  foe: own painting %s" % foe_units[name][0]
+    for name, (src, face, world) in MONSTERS.items():
+        if want(name) and os.path.isdir(RAW["v6"]):
+            save(unit(cut(raw, cache, src), face, world), name, False)
     for name, (src, face) in TURRETS.items():
         if want(name):
             craw, corig = compose(name, cut(raw, cache, src), original(raw, src), cache)

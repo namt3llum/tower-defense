@@ -2851,7 +2851,7 @@ func _feet(ci: CanvasItem, pos: Vector2, heading: Vector2, gait: float, half: fl
 		var g := gait + (PI if f > 0.0 else 0.0)
 		var swing := sin(g) if moving else 0.0
 		var lift := maxf(0.0, cos(g)) if moving else 0.0
-		var p: Vector2 = pos + side * f * half * 0.3 + heading * swing * half * 0.55
+		var p: Vector2 = pos + side * f * half * 0.32 + heading * swing * half * 0.72
 		var fr := half * size * (1.0 - 0.18 * lift)
 		ci.draw_set_transform(p + Vector2(0.6, 1.2), heading.angle(), Vector2(1.35, 0.85))
 		ci.draw_circle(Vector2.ZERO, fr, Color(0, 0, 0, 0.25 * alpha * (1.0 - lift * 0.6)))
