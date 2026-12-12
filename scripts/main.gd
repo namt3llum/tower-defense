@@ -546,7 +546,7 @@ func _process(delta: float) -> void:
 
 
 const DECOR_KINDS := {"tree_big": "tree_big", "tree_small": "tree_small", "tree_round": "tree_round",
-	"bush": "bush", "rock_a": "rock", "rock_b": "rock", "rock_c": "rock"}
+	"bush": "bush", "rock_a": "rock", "rock_b": "rock", "rock_c": "rock", "hq_you": "hq_you", "hq_foe": "hq_foe"}
 
 
 ## Dresses the field in a biome: textures, decor art, colors, ambient life.
@@ -2069,7 +2069,7 @@ func _draw_frame() -> void:
 	for d in shown:
 		if d.hedge:
 			var x0: float = 0.0 if d.pos.x < Sim.WORLD.x / 2.0 else Sim.WORLD.x - 12.0
-			draw_rect(Rect2(x0, d.pos.y - 7.0, 12.0, 14.0), Color("2f5a23"))
+			draw_rect(Rect2(x0, d.pos.y - 7.0, 12.0, 14.0), biome.get("hedge_bed", Color("2f5a23")))
 	for d in shown:
 		_shadow(self, d.pos + Vector2(4, 6) * minf(d.r / 20.0, 1.5), d.r * 0.9,
 			0.08 if d.hedge else (0.3 if d.kind.begins_with("tree") else 0.22))
@@ -2260,7 +2260,8 @@ func _make_frame() -> Array:
 				var it := _frame_item(rng, "tree_small" if big else "bush", p,
 					rng.randf_range(0.36, 0.42) if big else rng.randf_range(0.2, 0.26))
 				it.hedge = true
-				it.tint = (it.tint * Color(0.8, 0.88, 0.74)) if not big else it.tint
+				if biome_name == "meadow" and not big:
+					it.tint = it.tint * Color(0.8, 0.88, 0.74)
 				if big:
 					it.pos.x += inward * 2.0
 				out.append(it)

@@ -29,7 +29,7 @@ const DATA := {
 		"bank": Color(0.36, 0.27, 0.17), "wet_bank": Color(0.25, 0.25, 0.12),
 		"edge": [Color("4a2e16"), Color("63401f")], "trodden": Color("3a2a12"), "scuff": Color("6a4422"),
 		"tuft": [Color("5e6a24"), Color("7a7e2c"), Color("d0a640")], "flowers": false,
-		"decor": "autumn", "props": ["autumn_mushrooms", "autumn_leaves", "autumn_log"],
+		"hedge_bed": Color("4a3a1a"), "decor": "autumn", "props": ["autumn_mushrooms", "autumn_leaves", "autumn_log"],
 		"ground_col": Color("6b4a2c"), "grade": Color(1.04, 0.98, 0.9), "frame": Color(1, 1, 1),
 	},
 	"winter": {
@@ -40,7 +40,7 @@ const DATA := {
 		"bank": Color(0.55, 0.6, 0.68), "wet_bank": Color(0.68, 0.75, 0.85),
 		"dirt_tint": Color(0.78, 0.8, 0.86), "edge": [Color("5d6876"), Color("8792a0")], "trodden": Color("8aa0b8"), "scuff": Color("9aa8bc"),
 		"tuft": [Color("7d8a7a"), Color("9aa898"), Color("e8f0f4")], "flowers": false,
-		"decor": "winter", "props": ["winter_drift", "winter_crystals", "winter_berries"],
+		"hedge_bed": Color("b8c4d4"), "decor": "winter", "props": ["winter_drift", "winter_crystals", "winter_berries"],
 		"ground_col": Color("c9d4e0"), "grade": Color(0.93, 0.97, 1.05), "frame": Color(1, 1, 1),
 	},
 	"desert": {
@@ -51,7 +51,7 @@ const DATA := {
 		"bank": Color(0.6, 0.5, 0.32), "wet_bank": Color(0.45, 0.5, 0.25),
 		"dirt_tint": Color(0.9, 0.78, 0.68), "edge": [Color("6e4426"), Color("8a5a34")], "trodden": Color("8a6a3a"), "scuff": Color("a07a48"),
 		"tuft": [Color("8a8a3a"), Color("a8a050"), Color("e0d080")], "flowers": false,
-		"decor": "desert", "props": ["desert_skull", "desert_cactus", "desert_pot"],
+		"hedge_bed": Color("b08a50"), "decor": "desert", "props": ["desert_skull", "desert_cactus", "desert_pot"],
 		"ground_col": Color("c8a46a"), "grade": Color(1.04, 1.0, 0.94), "frame": Color(1, 1, 1),
 	},
 	"volcanic": {
@@ -62,7 +62,7 @@ const DATA := {
 		"bank": Color(0.16, 0.13, 0.12), "wet_bank": Color(0.4, 0.16, 0.08),
 		"edge": [Color("151214"), Color("2a2426")], "trodden": Color("1a1414"), "scuff": Color("4a2a1a"),
 		"tuft": [Color("4a3a2a"), Color("5e4a32"), Color("a08050")], "flowers": false,
-		"decor": "volcanic", "props": ["volcanic_vent", "volcanic_flowers", "volcanic_bones"],
+		"hedge_bed": Color("1c1818"), "decor": "volcanic", "props": ["volcanic_vent", "volcanic_flowers", "volcanic_bones"],
 		"ground_col": Color("4a4242"), "grade": Color(1.05, 0.96, 0.92), "frame": Color(1, 1, 1),
 	},
 }

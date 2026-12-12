@@ -118,3 +118,33 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+def hq_variants():
+    """Each biome's keeps: the painted grass skirt round the keep recolored
+    to that biome's ground (green-dominant pixels only, shading kept)."""
+    ground = {"autumn": (0.40, 0.36, 0.17), "winter": (0.86, 0.9, 0.95), "desert": (0.86, 0.72, 0.48),
+              "volcanic": (0.30, 0.27, 0.26)}
+    for team in ["you", "foe"]:
+        src = Image.open(os.path.join(HERE, "..", "assets", "sprites", f"hq_{team}.png")).convert("RGBA")
+        a = np.asarray(src).astype(np.float32) / 255.0
+        rgb = a[..., :3]
+        r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+        hsv = np.asarray(src.convert("RGB").convert("HSV")).astype(np.float32)
+        hue = hsv[..., 0] * 360.0 / 255.0
+        sat = hsv[..., 1] / 255.0
+        # Grass and moss: yellow-green to green hues (the blue flag and the
+        # red banner stay as they are).
+        green = np.clip((hue - 45.0) / 12.0, 0, 1) * np.clip((165.0 - hue) / 12.0, 0, 1) * np.clip((sat - 0.12) / 0.1, 0, 1)
+        lum = rgb @ np.array([0.299, 0.587, 0.114])
+        for biome, col in ground.items():
+            target = np.array(col)[None, None, :] * (lum / 0.45)[..., None]
+            out = rgb * (1 - green[..., None]) + np.clip(target, 0, 1) * green[..., None]
+            img = np.dstack([out, a[..., 3:]]) * 255
+            Image.fromarray(img.astype(np.uint8), "RGBA").save(os.path.join(OUT, biome, f"hq_{team}.png"),
+                                                                optimize=True)
+            print("keep", biome, team)
+
+
+if __name__ == "__main__" and os.environ.get("HQ"):
+    hq_variants()
