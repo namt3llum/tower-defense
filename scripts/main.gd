@@ -298,6 +298,10 @@ func _load_assets() -> void:
 	for name in ["tower_base", "debris", "blast", "spark", "fire", "tree_big", "tree_small", "bush",
 			"rock_a", "rock_b", "rock_c", "tree_round", "hq_you", "hq_foe"]:
 		tex[name] = load("res://assets/sprites/%s.png" % name)
+	for lv in [1, 2, 3]:
+		var bp := "res://assets/sprites/tower_base_l%d.png" % lv
+		if ResourceLoader.exists(bp):
+			tex["tower_base_l%d" % lv] = load(bp)
 	for type in MONSTER_ART:
 		tex["monster_" + type] = load("res://assets/sprites/monster_%s.png" % type)
 	for type in TROOP_ART:
@@ -508,6 +512,8 @@ func _process(delta: float) -> void:
 			sim.step(dt)
 			remaining -= dt
 		_spawn_vfx()
+		# Slow frames (an old phone): fewer particles until it recovers.
+		vfx.quality = maxf(0.35, vfx.quality - 0.04) if delta > 1.0 / 40.0 else minf(1.0, vfx.quality + 0.005)
 		var vd := minf(delta, 0.1) * speed
 		vfx.view = _view_world()
 		vfx.update(vd)
@@ -2716,25 +2722,37 @@ func _tower_art(ci: CanvasItem, c: Vector2, type: String, k: float, ours: bool,
 			Color(0, 0, 0, 0.3 * alpha))
 		_spr(ci, ct, cc, angle, turret_k[type + "_1"] * fk / PAINT_PX, mod)
 		return
-	ci.draw_circle(c, (RIM_OUT + 1.5) * k, Color(TOWER_OUTLINE * mod, alpha), true, -1.0, true)
-	ci.draw_circle(c, RIM_OUT * k, Color(rim * mod, alpha), true, -1.0, true)
-	# A thin dark line between the rim and the pad's skirt.
-	ci.draw_circle(c, (RIM_BAND + 0.6) * k, Color(TOWER_OUTLINE * mod, alpha * 0.8), true, -1.0, true)
-	# The skirt slopes down from the face: lit up-left, shaded down-right.
-	var skirt := PAD_SKIRT
-	if grey:
-		skirt = skirt.lerp(Color(skirt.get_luminance(), skirt.get_luminance(), skirt.get_luminance()), 0.5)
-	ci.draw_circle(c, RIM_BAND * k, Color(skirt * mod, alpha), true, -1.0, true)
-	ci.draw_circle(c + Vector2(-1.3, -1.3) * k, (RIM_IN + 1.6) * k, Color(skirt.lightened(0.24) * mod, alpha),
-		true, -1.0, true)
-	ci.draw_circle(c + Vector2(1.2, 1.7) * k, (RIM_IN + 1.6) * k, Color(skirt.darkened(0.42) * mod, alpha),
-		true, -1.0, true)
-	# The raised face: the painted stone, toned to PAD_FACE, with a thin
-	# lit edge up-left.
-	var base: Texture2D = tex["tower_base" + g]
-	ci.draw_circle(c, (RIM_IN + 0.4) * k, Color(TOWER_OUTLINE * mod, alpha * 0.5), true, -1.0, true)
-	_spr(ci, base, c, 0.0, k * RIM_IN * 2.0 / base.get_width(), Color(pad_tint * mod, alpha))
-	ci.draw_arc(c, (RIM_IN - 0.7) * k, PI * 0.9, PI * 1.6, 16, Color(1, 1, 1, 0.18 * alpha), 1.3 * k, true)
+	var painted: Texture2D = tex.get("tower_base_l%d" % lv)
+	if painted != null:
+		# The painted platform for this level (wooden palisade, stone
+		# battlements, gilded marble), a dark outline and the level's rim
+		# color as a thin band round it.
+		ci.draw_circle(c, (RIM_OUT + 1.5) * k, Color(TOWER_OUTLINE * mod, alpha), true, -1.0, true)
+		ci.draw_circle(c, (RIM_OUT + 0.4) * k, Color(rim * mod, alpha), true, -1.0, true)
+		var pm := mod
+		if grey:
+			pm = Color(mod.r * 0.8, mod.g * 0.8, mod.b * 0.8, mod.a)
+		_spr(ci, painted, c, 0.0, k * (RIM_OUT - 0.6) * 2.0 / painted.get_width(), Color(pm, alpha))
+	else:
+		ci.draw_circle(c, (RIM_OUT + 1.5) * k, Color(TOWER_OUTLINE * mod, alpha), true, -1.0, true)
+		ci.draw_circle(c, RIM_OUT * k, Color(rim * mod, alpha), true, -1.0, true)
+		# A thin dark line between the rim and the pad's skirt.
+		ci.draw_circle(c, (RIM_BAND + 0.6) * k, Color(TOWER_OUTLINE * mod, alpha * 0.8), true, -1.0, true)
+		# The skirt slopes down from the face: lit up-left, shaded down-right.
+		var skirt := PAD_SKIRT
+		if grey:
+			skirt = skirt.lerp(Color(skirt.get_luminance(), skirt.get_luminance(), skirt.get_luminance()), 0.5)
+		ci.draw_circle(c, RIM_BAND * k, Color(skirt * mod, alpha), true, -1.0, true)
+		ci.draw_circle(c + Vector2(-1.3, -1.3) * k, (RIM_IN + 1.6) * k, Color(skirt.lightened(0.24) * mod, alpha),
+			true, -1.0, true)
+		ci.draw_circle(c + Vector2(1.2, 1.7) * k, (RIM_IN + 1.6) * k, Color(skirt.darkened(0.42) * mod, alpha),
+			true, -1.0, true)
+		# The raised face: the painted stone, toned to PAD_FACE, with a thin
+		# lit edge up-left.
+		var base: Texture2D = tex["tower_base" + g]
+		ci.draw_circle(c, (RIM_IN + 0.4) * k, Color(TOWER_OUTLINE * mod, alpha * 0.5), true, -1.0, true)
+		_spr(ci, base, c, 0.0, k * RIM_IN * 2.0 / base.get_width(), Color(pad_tint * mod, alpha))
+		ci.draw_arc(c, (RIM_IN - 0.7) * k, PI * 0.9, PI * 1.6, 16, Color(1, 1, 1, 0.18 * alpha), 1.3 * k, true)
 	if part == 0:
 		_turret_art(ci, c, type, k, angle, recoil, alpha, mod, turret, key, lv)
 

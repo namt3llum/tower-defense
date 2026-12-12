@@ -1,0 +1,115 @@
+"""Turn the raw biome art set (td_painted7, made with FLUX.1 schnell for
+this game, see CREDITS.md and td_overhaul.py in the art notes) into the
+biome sprites and textures, plus the per-level tower bases.
+
+    python3 -I tools/process_biomes.py RAW7_DIR [CUT_CACHE]
+
+Writes assets/sprites/biomes/BIOME/{ground_grass,ground_dirt,ground_water}.jpg,
+BIOME/{tree_big,tree_small,tree_round,bush,rock}.png, the small ground props
+(BIOME/NAME.png), BIOME/meta.json (texture mean colors, read by
+scripts/biomes.gd) and assets/sprites/tower_base_l1..l3.png.
+Uses tools/process_painted.py for the cut-out, cleanup and seamless steps.
+"""
+import json
+import os
+import sys
+
+import numpy as np
+from PIL import Image
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import process_painted as pp  # noqa: E402
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.join(HERE, "..", "assets", "sprites", "biomes")
+
+# Texture picks: output -> (raw subject_seed, size, calm).
+TEXTURES = {
+    "meadow/ground_dirt": ("meadow_path_s1", 512, 0.75),
+    "autumn/ground_grass": ("autumn_ground_s1", 512, 0.8),
+    "autumn/ground_dirt": ("autumn_path_s1", 512, 0.75),
+    "winter/ground_grass": ("winter_ground_s1", 512, 0.85),
+    "winter/ground_dirt": ("winter_path_s1", 512, 0.75),
+    "winter/ground_water": ("winter_water_s1", 256, 0.85),
+    "desert/ground_grass": ("desert_ground_s1", 512, 0.8),
+    "desert/ground_dirt": ("desert_path_s1", 512, 0.75),
+    "volcanic/ground_grass": ("volcanic_ground_s1", 512, 0.8),
+    "volcanic/ground_dirt": ("volcanic_path_s1", 512, 0.8),
+    "volcanic/ground_water": ("volcanic_water_s1", 256, 0.95),
+}
+# Decor and props: output -> (raw subject_seed, content px in the 128px square).
+DECOR = {}
+for b in ["autumn", "winter", "desert", "volcanic"]:
+    DECOR.update({f"{b}/tree_big": (f"{b}_tree_big_s1", 128), f"{b}/tree_round": (f"{b}_tree_round_s1", 124),
+                  f"{b}/tree_small": (f"{b}_tree_small_s1", 64), f"{b}/bush": (f"{b}_bush_s1", 104),
+                  f"{b}/rock": (f"{b}_rock_s1", 100)})
+PROPS = {
+    "meadow": ["flowers_s1", "mushrooms_s1", "stump_s1"],
+    "autumn": ["mushrooms_s1", "leaves_s1", "log_s1"],
+    "winter": ["drift_s1", "crystals_s1", "berries_s1"],
+    "desert": ["skull_s1", "cactus_s1", "pot_s1"],
+    "volcanic": ["vent_s1", "flowers_s1", "bones_s1"],
+}
+# Tower bases per level: output -> (raw subject_seed). World size 2 * RIM_OUT.
+BASES = {"tower_base_l1": "base_l1_s1", "tower_base_l2": "base_l2_s1", "tower_base_l3": "base_l3_s1"}
+BASE_WORLD = 46.0
+
+
+def pick_env(table):
+    """PICK_name=subject_sN overrides from the environment (quick trials)."""
+    for k in list(table):
+        v = os.environ.get("PICK_" + k.replace("/", "_"))
+        if v:
+            table[k] = (v,) + tuple(table[k][1:]) if isinstance(table[k], tuple) else v
+
+
+def main():
+    raw = sys.argv[1]
+    cache = sys.argv[2] if len(sys.argv) > 2 else "/tmp/biome_cut"
+    pp.RAW["v1"] = raw
+    only = set(filter(None, os.environ.get("ONLY", "").split(",")))
+    want = lambda n: not only or any(o in n for o in only)
+    pick_env(TEXTURES)
+    pick_env(DECOR)
+    pick_env(BASES)
+    means = {}
+    for name, (src, size, calm) in TEXTURES.items():
+        if not want(name):
+            continue
+        kind = name.split("_")[-1]
+        img = pp.texture(raw, src, size, {"grass": "grass", "dirt": "dirt", "water": "water"}[kind], calm=calm)
+        path = os.path.join(OUT, name + ".jpg")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        img.save(path, quality=88, optimize=True)
+        means[name] = (np.asarray(img).reshape(-1, 3).mean(0) / 255.0).round(4).tolist()
+        print("texture", name, src, means[name])
+    for name, (src, content) in DECOR.items():
+        if want(name):
+            img = pp.decor(pp.cut(raw, cache, src), content)
+            img.save(os.path.join(OUT, name + ".png"), optimize=True)
+            print("decor", name, src)
+    for biome, picks in PROPS.items():
+        for src in picks:
+            name = f"{biome}/{src.rsplit('_s', 1)[0]}"
+            if want(name):
+                img = pp.decor(pp.cut(raw, cache, f"{biome}_{src}"), 96)
+                img.save(os.path.join(OUT, name + ".png"), optimize=True)
+                print("prop", name)
+    for name, src in BASES.items():
+        if want(name):
+            img = pp.round_item(pp.cut(raw, cache, src), BASE_WORLD, pp.original(raw, src))
+            img.save(os.path.join(HERE, "..", "assets", "sprites", name + ".png"), optimize=True)
+            print("base", name, src, img.size)
+    # Mean colors for the ground shader (merged into each biome's meta.json).
+    for biome in PROPS:
+        path = os.path.join(OUT, biome, "meta.json")
+        meta = json.load(open(path)) if os.path.exists(path) else {}
+        for name, m in means.items():
+            if name.startswith(biome + "/"):
+                meta[name.split("/")[1] + "_mean"] = m
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        json.dump(meta, open(path, "w"), indent=1)
+
+
+if __name__ == "__main__":
+    main()

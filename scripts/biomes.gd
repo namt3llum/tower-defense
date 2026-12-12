@@ -80,4 +80,19 @@ static func get_biome(name: String) -> Dictionary:
 			if not b.has(key):
 				var p := DIR + "%s/ground_%s.jpg" % [name, key]
 				b[key] = p if ResourceLoader.exists(p) else DATA.meadow[key]
+	var mp := DIR + name + "/meta.json"
+	if FileAccess.file_exists(mp):
+		var meta: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(mp))
+		if meta.has("ground_grass_mean") and b.decor != "":
+			var m: Array = meta.ground_grass_mean
+			var lum: float = m[0] * 0.299 + m[1] * 0.587 + m[2] * 0.114
+			var sat: float = b.lawn[2]
+			b.grass_mean = Vector3(lerpf(lum, m[0], sat), lerpf(lum, m[1], sat), lerpf(lum, m[2], sat))
+		if meta.has("ground_water_mean"):
+			var w: Array = meta.ground_water_mean
+			b.water_mean = Vector3(w[0], w[1], w[2])
+	if not b.has("grass_mean"):
+		b.grass_mean = DATA.meadow.grass_mean
+	if not b.has("water_mean"):
+		b.water_mean = DATA.meadow.water_mean
 	return b
