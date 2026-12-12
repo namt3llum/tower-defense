@@ -295,6 +295,85 @@ func _load_assets() -> void:
 	for type in TROOP_ART:
 		for team in ["you", "foe"]:
 			tex["troop_%s_%s" % [type, team]] = load("res://assets/sprites/troop_%s_%s.png" % [type, team])
+	# Derived art (outlined planes, steel turrets, grey card copies) and the
+	# turret metrics are baked by tests/bake_assets.gd into assets/baked/:
+	# making them here took most of the startup time (per-pixel GDScript is
+	# slow, more so on the web).
+	if bake_now or not _load_baked():
+		_derive_assets()
+	# Ground textures, repeating (the river and lawn sample them in the
+	# ground shader; the path draws world-anchored regions of the dirt).
+	dirt_tex = CanvasTexture.new()
+	dirt_tex.diffuse_texture = load("res://assets/sprites/ground_dirt.jpg")
+	dirt_tex.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+	dirt_tex.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	for name in ["shot_gun", "shot_cannon", "shot_frost", "shot_sniper", "base_hit",
+			"build", "click", "error", "summon", "upgrade", "sell", "win", "lose", "coin"]:
+		sfx[name] = load("res://assets/sfx/%s.ogg" % name)
+	for i in 10:
+		var p := AudioStreamPlayer.new()
+		add_child(p)
+		players.append(p)
+	music = AudioStreamPlayer.new()
+	var stream: AudioStreamOggVorbis = load("res://assets/music/battle_loop.ogg")
+	stream.loop = true
+	music.stream = stream
+	music.volume_db = _music_db()
+	add_child(music)
+
+
+const BAKED_DIR := "res://assets/baked/"
+const BAKED_TEX := ["troop_swarm_you", "troop_swarm_foe", "gun_1", "gun_2", "gun_3",
+	"tower_base_grey", "gun_1_grey", "cannon_1_grey", "frost_1_grey", "sniper_1_grey"]
+var bake_now := false        ## Set by tests/bake_assets.gd: derive everything instead of loading it.
+
+
+## Loads what _derive_assets makes, from assets/baked/. False if it's missing
+## (then the game derives it at startup, slower).
+func _load_baked() -> bool:
+	var path := BAKED_DIR + "meta.json"
+	if not FileAccess.file_exists(path):
+		return false
+	var meta: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+	for key in BAKED_TEX:
+		if not ResourceLoader.exists(BAKED_DIR + key + ".png"):
+			return false
+	for key in BAKED_TEX:
+		tex[key] = load(BAKED_DIR + key + ".png")
+	for type in TURRET_ART:
+		for lv in [1, 2, 3]:
+			var key := "%s_%d" % [type, lv]
+			if not tex.has(key):
+				tex[key] = load("res://assets/sprites/%s.png" % TURRET_ART[type].files[lv - 1])
+	var pt: Array = meta.pad_tint
+	pad_tint = Color(pt[0], pt[1], pt[2])
+	turret_k = meta.turret_k
+	muzzle = meta.muzzle
+	mount_r = meta.mount_r
+	for key in meta.glow_tips:
+		glow_tips[key] = meta.glow_tips[key].map(func(v): return Vector2(v[0], v[1]))
+	return true
+
+
+## Writes the derived art and metrics to `dir` (see _load_baked).
+func save_baked(dir: String) -> void:
+	DirAccess.make_dir_recursive_absolute(dir)
+	for key in BAKED_TEX:
+		var img: Image = tex[key].get_image()
+		if img.is_compressed():
+			img.decompress()
+		img.clear_mipmaps()
+		img.save_png(dir.path_join(key + ".png"))
+	var tips := {}
+	for key in glow_tips:
+		tips[key] = glow_tips[key].map(func(v): return [v.x, v.y])
+	var meta := {"pad_tint": [pad_tint.r, pad_tint.g, pad_tint.b], "turret_k": turret_k,
+		"muzzle": muzzle, "mount_r": mount_r, "glow_tips": tips}
+	var f := FileAccess.open(dir.path_join("meta.json"), FileAccess.WRITE)
+	f.store_string(JSON.stringify(meta, "\t"))
+
+
+func _derive_assets() -> void:
 	# Planes get a crisp 1.5px #1B2230 outline, so three in a V stay apart.
 	for team in ["you", "foe"]:
 		tex["troop_swarm_" + team] = _outlined(tex["troop_swarm_" + team], 1.5 * PAINT_PX, TOWER_OUTLINE)
@@ -332,12 +411,6 @@ func _load_assets() -> void:
 				timg.decompress()
 			var used := timg.get_used_rect()
 			mount_r[key] = (used.end.y - t.get_height() / 2.0) / PAINT_PX * turret_k[key]
-	# Ground textures, repeating (the river and lawn sample them in the
-	# ground shader; the path draws world-anchored regions of the dirt).
-	dirt_tex = CanvasTexture.new()
-	dirt_tex.diffuse_texture = load("res://assets/sprites/ground_dirt.jpg")
-	dirt_tex.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
-	dirt_tex.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	# 60% desaturated copies for the Build cards you can't afford yet (after
 	# the steel recolor, so a grey Gun is still steel).
 	for name in ["tower_base", "gun_1", "cannon_1", "frost_1", "sniper_1"]:
@@ -352,19 +425,6 @@ func _load_assets() -> void:
 				img.set_pixel(x, y, Color(lerpf(c.r, l, 0.6), lerpf(c.g, l, 0.6), lerpf(c.b, l, 0.6), c.a))
 		img.generate_mipmaps()
 		tex[name + "_grey"] = ImageTexture.create_from_image(img)
-	for name in ["shot_gun", "shot_cannon", "shot_frost", "shot_sniper", "base_hit",
-			"build", "click", "error", "summon", "upgrade", "sell", "win", "lose", "coin"]:
-		sfx[name] = load("res://assets/sfx/%s.ogg" % name)
-	for i in 10:
-		var p := AudioStreamPlayer.new()
-		add_child(p)
-		players.append(p)
-	music = AudioStreamPlayer.new()
-	var stream: AudioStreamOggVorbis = load("res://assets/music/battle_loop.ogg")
-	stream.loop = true
-	music.stream = stream
-	music.volume_db = _music_db()
-	add_child(music)
 
 
 ## Grass, river and the fade past the world edge: one shader on a rect that
