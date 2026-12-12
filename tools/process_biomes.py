@@ -25,33 +25,38 @@ OUT = os.path.join(HERE, "..", "assets", "sprites", "biomes")
 
 # Texture picks: output -> (raw subject_seed, size, calm).
 TEXTURES = {
-    "meadow/ground_dirt": ("meadow_path_s1", 512, 0.75),
-    "autumn/ground_grass": ("autumn_ground_s1", 512, 0.8),
-    "autumn/ground_dirt": ("autumn_path_s1", 512, 0.75),
-    "winter/ground_grass": ("winter_ground_s1", 512, 0.85),
-    "winter/ground_dirt": ("winter_path_s1", 512, 0.75),
-    "winter/ground_water": ("winter_water_s1", 256, 0.85),
-    "desert/ground_grass": ("desert_ground_s1", 512, 0.8),
-    "desert/ground_dirt": ("desert_path_s1", 512, 0.75),
-    "volcanic/ground_grass": ("volcanic_ground_s1", 512, 0.8),
+    "meadow/ground_dirt": ("meadow_path_s1", 512, 0.55),
+    "autumn/ground_grass": ("autumn_ground_s2", 512, 0.8),
+    "autumn/ground_dirt": ("autumn_path_s2", 512, 0.75),
+    "winter/ground_grass": ("winter_ground_s2", 512, 0.85),
+    "winter/ground_dirt": ("winter_path_s2", 512, 0.4),
+    "winter/ground_water": ("winter_water_s2", 256, 0.85),
+    "desert/ground_grass": ("desert_ground_s2", 512, 0.8),
+    "desert/ground_dirt": ("desert_path_s3", 512, 0.75),
+    "volcanic/ground_grass": ("volcanic_ground_s2", 512, 0.8),
     "volcanic/ground_dirt": ("volcanic_path_s1", 512, 0.8),
-    "volcanic/ground_water": ("volcanic_water_s1", 256, 0.95),
+    "volcanic/ground_water": ("volcanic_water_s2", 256, 0.95),
 }
 # Decor and props: output -> (raw subject_seed, content px in the 128px square).
 DECOR = {}
-for b in ["autumn", "winter", "desert", "volcanic"]:
-    DECOR.update({f"{b}/tree_big": (f"{b}_tree_big_s1", 128), f"{b}/tree_round": (f"{b}_tree_round_s1", 124),
-                  f"{b}/tree_small": (f"{b}_tree_small_s1", 64), f"{b}/bush": (f"{b}_bush_s1", 104),
-                  f"{b}/rock": (f"{b}_rock_s1", 100)})
-PROPS = {
-    "meadow": ["flowers_s1", "mushrooms_s1", "stump_s1"],
-    "autumn": ["mushrooms_s1", "leaves_s1", "log_s1"],
-    "winter": ["drift_s1", "crystals_s1", "berries_s1"],
-    "desert": ["skull_s1", "cactus_s1", "pot_s1"],
-    "volcanic": ["vent_s1", "flowers_s1", "bones_s1"],
+_SEEDS = {
+    "autumn": {"tree_big": 4, "tree_small": 4, "tree_round": 4, "bush": 3, "rock": 3},
+    "winter": {"tree_big": 2, "tree_small": 3, "tree_round": 2, "bush": 3, "rock": 2},
+    "desert": {"tree_big": 2, "tree_small": 3, "tree_round": 2, "bush": 3, "rock": 3},
+    "volcanic": {"tree_big": 3, "tree_small": 2, "tree_round": 3, "bush": 3, "rock": 2},
 }
-# Tower bases per level: output -> (raw subject_seed). World size 2 * RIM_OUT.
-BASES = {"tower_base_l1": "base_l1_s1", "tower_base_l2": "base_l2_s1", "tower_base_l3": "base_l3_s1"}
+_CONTENT = {"tree_big": 128, "tree_round": 124, "tree_small": 64, "bush": 104, "rock": 100}
+for b, seeds in _SEEDS.items():
+    for kind, seed in seeds.items():
+        DECOR[f"{b}/{kind}"] = (f"{b}_{kind}_s{seed}", _CONTENT[kind])
+PROPS = {
+    "meadow": ["flowers_s3", "mushrooms_s2", "stump_s3"],
+    "autumn": ["mushrooms_s3", "leaves_s3", "log_s3"],
+    "winter": ["drift_s2", "crystals_s2", "berries_s3"],
+    "desert": ["skull_s3", "cactus_s3", "pot_s3"],
+    "volcanic": ["vent_s2", "flowers_s2", "bones_s3"],
+}
+BASES = {"tower_base_l1": "base_l1_s3", "tower_base_l2": "base_l2_s5", "tower_base_l3": "base_l3_s5"}
 BASE_WORLD = 46.0
 
 

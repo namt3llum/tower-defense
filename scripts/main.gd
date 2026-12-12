@@ -1521,6 +1521,7 @@ func _draw_dirt(s: Side, clip := Rect2()) -> void:
 	# Drawn in 1px steps from dark at the edge to full in the middle (every
 	# step opaque, so overlaps at the bends never double up): a soft dip.
 	var k := dirt_tex.diffuse_texture.get_width() / DIRT_TILE
+	var dt: Color = biome.get("dirt_tint", Color.WHITE)
 	for i in 7:
 		var f := i / 6.0
 		var shade := lerpf(0.66, 1.0, 1.0 - pow(1.0 - f, 2.0))
@@ -1529,7 +1530,7 @@ func _draw_dirt(s: Side, clip := Rect2()) -> void:
 				r = r.intersection(clip)
 			if r.has_area():
 				draw_texture_rect_region(dirt_tex, r, Rect2(r.position * k, r.size * k),
-					Color(shade * 1.02, shade, shade * 0.97))
+					Color(shade * 1.02, shade, shade * 0.97) * dt)
 	# A few small stones along the inner edges.
 	for st in path_fx[s.id].stones:
 		if clip.has_area() and not clip.grow(4.0).has_point(st.pos):
