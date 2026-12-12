@@ -258,6 +258,8 @@ var wave_banner_at := -10.0  ## When the last wave arrived (for its banner).
 var wave_banner_index := 0
 var touch_input := false    ## Last input was a touch (hides the keys line).
 var px_scale := 1.0         ## Physical pixels per world pixel.
+var vfx: Vfx                ## Particles and ground marks (scripts/vfx.gd).
+var ground_col := Color("8a6a48")  ## Debris and dust color of this map's road.
 
 
 func _ready() -> void:
@@ -278,6 +280,8 @@ func _ready() -> void:
 	_load_settings()
 	_load_assets()
 	_build_ground()
+	vfx = Vfx.new()
+	add_child(vfx)
 	_build_ui()
 	get_viewport().size_changed.connect(_layout)
 	_layout()
@@ -481,6 +485,8 @@ func _set_sim(s: Sim) -> void:
 	me = sim.sides[0]
 	foe = sim.sides[1]
 	selected_tower = null
+	if vfx != null:
+		vfx.clear()
 	queue_redraw()
 
 
@@ -496,6 +502,17 @@ func _process(delta: float) -> void:
 			ai.update(dt)
 			sim.step(dt)
 			remaining -= dt
+		_spawn_vfx()
+		var vd := minf(delta, 0.1) * speed
+		vfx.view = _view_world()
+		vfx.update(vd)
+		vfx.ambient(vd)
+		for s in sim.sides:
+			vfx.keep_smoke(s.base_pos(), 1.0 - clampf(float(s.lives) / 12.0, 0.0, 1.0), vd)
+	elif screen == "menu":
+		vfx.view = _view_world()
+		vfx.update(delta)
+		vfx.ambient(delta)
 	_sounds_from_events(delta)
 	_animate_towers(delta)
 	_juice(delta)
@@ -515,6 +532,37 @@ func _process(delta: float) -> void:
 	_mood()
 	_refresh_ui()
 	queue_redraw()
+
+
+## Starts the particles for each new game effect (each is seen once).
+func _spawn_vfx() -> void:
+	for e in sim.effects:
+		if e.has("_v"):
+			continue
+		e._v = true
+		match e.kind:
+			"shot":
+				var to: Vector2 = e.pos
+				var dir: Vector2 = (to - e.from).normalized()
+				var big: bool = e.tower == "sniper"
+				vfx.later(e.ttl, func(): vfx.impact(to, dir, big))
+			"boom":
+				var at: Vector2 = e.pos
+				var r: float = e.radius
+				vfx.later(0.06, func(): vfx.explosion(at, r, ground_col))
+			"frost":
+				var at: Vector2 = e.pos
+				var r: float = e.radius
+				vfx.later(0.06, func(): vfx.frost_burst(at, r))
+			"death":
+				var vis: Dictionary = e.get("vis", {})
+				vfx.death(vis.get("last", e.pos), e.size, e.type, MONSTER_ART.has(e.type), ground_col)
+			"build":
+				vfx.build(e.pos, ground_col)
+			"upgrade":
+				vfx.upgrade(e.pos, 2)
+			"hit_base":
+				vfx.base_hit(e.pos)
 
 
 ## After a loss the battlefield slowly darkens and loses some color.
@@ -1254,6 +1302,7 @@ func _draw() -> void:
 	for s in sim.sides:
 		_draw_lane(s)
 	_draw_river()
+	vfx.draw_layer(self, Vfx.GROUND)
 	_draw_clouds()
 	for s in sim.sides:
 		# A crown within 30px of a tower thins to 60%, so a tower built
@@ -1323,6 +1372,7 @@ func _draw() -> void:
 					_draw_troop(s, t)
 	_draw_swarm_vs()
 	_draw_effects()
+	vfx.draw_layer(self, Vfx.OVER)
 	# Base numbers go over the troops, so they stay readable in a crowd.
 	for s in sim.sides:
 		_draw_lives(s)
@@ -2524,20 +2574,12 @@ func _on_tower_fired(s: Side, t: Dictionary) -> void:
 	var key := "%s_%d" % [t.type, lv]
 	var dir := Vector2.UP.rotated(t.va)
 	var tip: Vector2 = c + dir * muzzle[key] * LEVEL_STEP[lv - 1]
+	vfx.muzzle(t.type, tip, dir, lv)
 	match t.type:
-		"cannon":
-			for i in 3:
-				fx.append({"kind": "smoke", "pos": tip, "vel": dir.rotated(randf_range(-0.6, 0.6)) * randf_range(8, 20),
-					"t": 0.0, "life": randf_range(0.5, 0.8), "r": 4.0, "col": Color(0.82, 0.8, 0.76)})
 		"gun":
 			t.barrel = 1 - t.get("barrel", 0)
 			fx.append({"kind": "shell", "pos": c + dir.orthogonal() * 6.0,
 				"vel": dir.orthogonal() * randf_range(26, 40) - dir * 6.0, "t": 0.0, "life": 0.35})
-			fx.append({"kind": "smoke", "pos": tip, "vel": dir * 10.0, "t": 0.0, "life": 0.3, "r": 2.5,
-				"col": Color(0.9, 0.9, 0.88)})
-		"sniper":
-			fx.append({"kind": "smoke", "pos": tip, "vel": dir * 6.0, "t": 0.0, "life": 0.5, "r": 3.0,
-				"col": Color(0.85, 0.85, 0.85)})
 		"frost":
 			for i in 4:
 				fx.append({"kind": "drop", "pos": tip, "vel": dir.rotated(randf_range(-0.9, 0.9)) * randf_range(10, 22),
@@ -3452,15 +3494,8 @@ func _draw_effects() -> void:
 					draw_line(p - dir * 12.0, p, Color(1.0, 0.85, 0.35, 0.55), 4.0, true)
 					draw_line(p - dir * 7.0, p, Color(1.0, 0.95, 0.7), 2.0, true)
 					draw_circle(p, 2.5, Color(1, 1, 0.85))
-			"boom":
-				draw_arc(e.pos, e.radius * (1.05 - k * 0.6), 0, TAU, 32, Color(1, 0.85, 0.55, 0.3 * k + 0.05),
-					3.0, true)
-				_spr(self, tex.blast, e.pos, k * 2.0, e.radius / 64.0 * (1.2 - k * 0.4),
-					Color(1, 0.75, 0.4, k))
-				_spr(self, tex.fire, e.pos, 0.0, 0.25, Color(1, 1, 1, k))
-			"frost":
-				draw_circle(e.pos, e.radius * (1.1 - k * 0.3), Color(0.6, 0.9, 1.0, k * 0.35))
-				_spr(self, tex.spark, e.pos, k * 3.0, 0.3, Color(0.8, 0.95, 1.0, k))
+			"boom", "frost":
+				pass  # Drawn as particles (Vfx.explosion / frost_burst).
 			"bounty":
 				# "+N" on a small dark pill (#10151F, like the gate's "+N"),
 				# so it reads on lawn and path alike: bright gold for our
@@ -3516,11 +3551,6 @@ func _draw_death(e: Dictionary, u: float) -> void:
 		t = tex["troop_%s_%s" % [type, "foe" if not ours else "you"]]
 	var base_sc: float = 1.0 / PAINT_PX * (SWARM_K if type == "swarm" else 1.0) * vis.get("k", 1.0)
 	var flash := Color(2.2, 2.2, 2.2) if u < 0.08 else Color.WHITE
-	# Dust under everything but the fliers.
-	if not type in FLYERS:
-		var r: float = e.size * (1.0 + u * 1.6)
-		draw_circle(pos, r, Color(0.85, 0.8, 0.7, (1.0 - u) * 0.32))
-		_spr(self, tex.debris, pos, u, (e.size / 28.0) * (0.8 + u * 0.6), Color(0.35, 0.3, 0.25, 1.0 - u))
 	if t == null:
 		return
 	match type:
@@ -3547,10 +3577,6 @@ func _draw_death(e: Dictionary, u: float) -> void:
 				draw_circle(pos + fall * 0.5, 3.0 + 5.0 * u, Color(0.25, 0.25, 0.25, 0.35 * (1.0 - u)))
 		"brute":
 			# Blast, then a scorched, smoking wreck that fades.
-			if u < 0.45:
-				var b := u / 0.45
-				_spr(self, tex.blast, pos, b * 2.0, e.size / 64.0 * (1.0 + b * 1.2), Color(1, 0.7, 0.35, 1.0 - b))
-				_spr(self, tex.fire, pos, 0.0, 0.3 * (1.0 + b), Color(1, 1, 1, 1.0 - b))
 			_spr_xy(self, t, pos, ang + u * 0.25, base_sc, base_sc, Color(Color(0.3, 0.27, 0.25), 1.0 - u * u))
 			draw_circle(pos + Vector2(u * 4.0, -u * 16.0), 5.0 + u * 7.0, Color(0.2, 0.2, 0.2, 0.3 * (1.0 - u)))
 		_:
