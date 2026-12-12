@@ -600,14 +600,18 @@ func _spawn_vfx() -> void:
 				var to: Vector2 = e.pos
 				var dir: Vector2 = (to - e.from).normalized()
 				var big: bool = e.tower == "sniper"
+				vfx.tracer(_drawn_at(e.from) + dir * 14.0, to, e.ttl, Color(1.0, 0.8, 0.45, 0.8) if not big
+					else Color(1.0, 0.9, 0.6, 1.0), 7.0 if not big else 10.0)
 				vfx.later(e.ttl, func(): vfx.impact(to, dir, big))
 			"boom":
 				var at: Vector2 = e.pos
 				var r: float = e.radius
+				vfx.tracer(_drawn_at(e.from), at, 0.06, Color(1.0, 0.6, 0.3, 0.9), 9.0)
 				vfx.later(0.06, func(): vfx.explosion(at, r, ground_col))
 			"frost":
 				var at: Vector2 = e.pos
 				var r: float = e.radius
+				vfx.tracer(_drawn_at(e.from), at, 0.06, Color(0.5, 0.85, 1.0, 0.9), 9.0)
 				vfx.later(0.06, func(): vfx.frost_burst(at, r))
 			"death":
 				var vis: Dictionary = e.get("vis", {})
@@ -3499,12 +3503,19 @@ func _draw_troop(s: Side, t: Dictionary) -> void:
 	var gait: float = t.vis.ph + t.dist / STRIDE.get(t.type, 30.0) * TAU
 	_troop_art(self, pos, t.type, ours, t.vis.ang, k, c, alpha * fade, true,
 		false, gait)
-	if t.type in ["ogre", "troll"]:
-		# Dust at each heavy footfall.
+	if not t.type in FLYERS:
 		var step := int(floor(gait / PI))
 		if step != t.vis.get("step", step):
-			fx.append({"kind": "dust", "pos": pos + Vector2(randf_range(-6, 6), randf_range(2, 8)),
-				"t": 0.0, "life": 0.5, "r": 7.0})
+			if t.type in ["ogre", "troll"]:
+				# Dust at each heavy footfall.
+				fx.append({"kind": "dust", "pos": pos + Vector2(randf_range(-6, 6), randf_range(2, 8)),
+					"t": 0.0, "life": 0.5, "r": 7.0})
+			if biome_name in ["winter", "desert"]:
+				# Prints left in snow and sand, alternating feet (tracks for the tank).
+				var side_v: Vector2 = heading.orthogonal() * (3.0 if step % 2 == 0 else -3.0) * t.vis.k
+				var big: bool = t.type in ["brute", "ogre", "troll", "beetle"]
+				vfx.footprint(pos + side_v, 4.5 if big else 3.0,
+					Color(0.35, 0.45, 0.6, 0.22) if biome_name == "winter" else Color(0.45, 0.3, 0.15, 0.18))
 		t.vis.step = step
 	if alpha < 1.0:
 		return
@@ -4758,13 +4769,16 @@ func _paint_map_card(b: Button, st: Dictionary, i: int) -> void:
 		Gfx.rounded(b, r.grow(3), Gfx.GOLD, 11)
 	Gfx.rounded(b, r, Gfx.SLATE_HI.lightened(0.06 if st.hover else 0.0), 9)
 	var th := Rect2(r.position + Vector2(7, 7), Vector2(r.size.x - 14, 58))
-	Gfx.rounded(b, th, Color("587a3a"), 6)
+	var bd: Dictionary = Biomes.DATA[Biomes.name_for(i)]
+	Gfx.rounded(b, th, bd.me_grass.darkened(0.12), 6)
+	# The biome's river along the bottom of the thumbnail.
+	b.draw_rect(Rect2(th.position + Vector2(0, th.size.y - 5), Vector2(th.size.x, 3)), bd.water_col)
 	var pts := PackedVector2Array()
 	for p in Maps.LIST[i].points:
 		pts.append(th.position + Vector2(8.0 + (p.x / Sim.WORLD.x) * (th.size.x - 16.0),
 			(p.y - Sim.AI_FIELD.position.y) / Sim.AI_FIELD.size.y * (th.size.y - 8) + 4))
-	b.draw_polyline(pts, Color("6b4a2b"), 6.0, true)
-	b.draw_polyline(pts, Color("d2a76a"), 4.0, true)
+	b.draw_polyline(pts, bd.edge[0], 6.0, true)
+	b.draw_polyline(pts, bd.edge[1].lightened(0.35), 4.0, true)
 	# Start (your troops enter) and end (the enemy base), white-rimmed.
 	for e in [[pts[0], DISC_YOU], [pts[pts.size() - 1], DISC_FOE]]:
 		b.draw_circle(e[0], 7.0, Color.WHITE)

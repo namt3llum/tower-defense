@@ -18,6 +18,7 @@ const MAX_MARKS := 70
 var tex := {}
 var parts: Array = []      ## OVER and GLOW particles.
 var marks: Array = []      ## GROUND marks.
+var prints: Array = []     ## Footprints in snow and sand (their own, smaller budget).
 var flyers: Array = []     ## Butterflies and birds (ambient, live long).
 var biome := "meadow"
 var view := Rect2(0, 0, 1280, 720)
@@ -41,6 +42,7 @@ func clear() -> void:
 	pending.clear()
 	parts.clear()
 	marks.clear()
+	prints.clear()
 	flyers.clear()
 
 
@@ -57,6 +59,12 @@ func emit(layer: int, t: String, pos: Vector2, life: float, s0: float, s1: float
 		"stretch": o.get("stretch", 1.0), "fade_in": o.get("fade_in", 0.0), "align": o.get("align", false),
 		"ease": o.get("ease", 0.5)}
 	parts.append(p)
+
+
+func footprint(pos: Vector2, size: float, col: Color) -> void:
+	if prints.size() >= 160:
+		prints.pop_front()
+	prints.append({"tex": tex.soft, "pos": pos, "size": size, "life": 6.0, "t": 0.0, "col": col, "rot": 0.0})
 
 
 func mark(t: String, pos: Vector2, size: float, life: float, col: Color) -> void:
@@ -98,6 +106,9 @@ func update(delta: float) -> void:
 	for m in marks:
 		m.t += delta
 	marks = marks.filter(func(m): return m.t < m.life)
+	for m in prints:
+		m.t += delta
+	prints = prints.filter(func(m): return m.t < m.life)
 	_update_flyers(delta)
 	queue_redraw()
 
@@ -109,7 +120,7 @@ func _draw() -> void:
 ## Main calls this inside its own _draw for the GROUND and OVER layers.
 func draw_layer(ci: CanvasItem, layer: int) -> void:
 	if layer == GROUND:
-		for m in marks:
+		for m in prints + marks:
 			var k: float = m.t / m.life
 			var a: float = minf(1.0, m.t * 12.0) * (1.0 - smoothstep(0.6, 1.0, k))
 			_tex(ci, m.tex, m.pos, m.rot, Vector2(m.size, m.size), Color(m.col, m.col.a * a))
@@ -184,6 +195,13 @@ func muzzle(type: String, tip: Vector2, dir: Vector2, level: int) -> void:
 			emit(GLOW, "star", tip, 0.1, 22.0 * lk, 10.0, Color(1.0, 0.95, 0.75, 0.9))
 			emit(OVER, "smoke2", tip, 0.8, 6.0, 16.0, Color(0.85, 0.85, 0.85, 0.35),
 				{"vel": dir * 8.0, "drag": 1.5, "acc": Vector2(3, -5)})
+
+
+## A round in flight: a glowing streak from `from` to `to` over `time`.
+func tracer(from: Vector2, to: Vector2, time: float, col: Color, size: float) -> void:
+	var d := to - from
+	emit(GLOW, "streak", from, maxf(time, 0.03), size, size, col, {"vel": d / maxf(time, 0.03), "align": true,
+		"stretch": 3.0, "c1": col})
 
 
 ## A bullet or rifle round hit something: sparks and a puff.
