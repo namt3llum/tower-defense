@@ -258,6 +258,12 @@ var wave_banner_at := -10.0  ## When the last wave arrived (for its banner).
 var wave_banner_index := 0
 var touch_input := false    ## Last input was a touch (hides the keys line).
 var px_scale := 1.0         ## Physical pixels per world pixel.
+var vfx: Vfx                ## Particles and ground marks (scripts/vfx.gd).
+var ground_col := Color("8a6a48")  ## Debris and dust color of this map's road.
+var biome := {}             ## This map's biome (scripts/biomes.gd).
+var biome_name := ""
+var decor_tint := DECOR_TINT ## Shade on painted decor (the meadow's only).
+var meadow_tex := {}        ## The meadow's own decor textures, kept while another biome swaps them out.
 
 
 func _ready() -> void:
@@ -278,6 +284,8 @@ func _ready() -> void:
 	_load_settings()
 	_load_assets()
 	_build_ground()
+	vfx = Vfx.new()
+	add_child(vfx)
 	_build_ui()
 	get_viewport().size_changed.connect(_layout)
 	_layout()
@@ -290,11 +298,98 @@ func _load_assets() -> void:
 	for name in ["tower_base", "debris", "blast", "spark", "fire", "tree_big", "tree_small", "bush",
 			"rock_a", "rock_b", "rock_c", "tree_round", "hq_you", "hq_foe"]:
 		tex[name] = load("res://assets/sprites/%s.png" % name)
+	for lv in [1, 2, 3]:
+		var bp := "res://assets/sprites/tower_base_l%d.png" % lv
+		if ResourceLoader.exists(bp):
+			tex["tower_base_l%d" % lv] = load(bp)
 	for type in MONSTER_ART:
 		tex["monster_" + type] = load("res://assets/sprites/monster_%s.png" % type)
 	for type in TROOP_ART:
 		for team in ["you", "foe"]:
 			tex["troop_%s_%s" % [type, team]] = load("res://assets/sprites/troop_%s_%s.png" % [type, team])
+	# Derived art (outlined planes, steel turrets, grey card copies) and the
+	# turret metrics are baked by tests/bake_assets.gd into assets/baked/:
+	# making them here took most of the startup time (per-pixel GDScript is
+	# slow, more so on the web).
+	if bake_now or not _load_baked():
+		if not bake_now:
+			push_warning("assets/baked/ is missing or stale: run tests/bake_assets.gd (startup is slower without it)")
+		_derive_assets()
+	# Ground textures, repeating (the river and lawn sample them in the
+	# ground shader; the path draws world-anchored regions of the dirt).
+	dirt_tex = CanvasTexture.new()
+	dirt_tex.diffuse_texture = load("res://assets/sprites/ground_dirt.jpg")
+	dirt_tex.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+	dirt_tex.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	for name in ["shot_gun", "shot_cannon", "shot_frost", "shot_sniper", "base_hit",
+			"build", "click", "error", "summon", "upgrade", "sell", "win", "lose", "coin"]:
+		sfx[name] = load("res://assets/sfx/%s.ogg" % name)
+	for i in 10:
+		var p := AudioStreamPlayer.new()
+		add_child(p)
+		players.append(p)
+	music = AudioStreamPlayer.new()
+	var stream: AudioStreamOggVorbis = load("res://assets/music/battle_loop.ogg")
+	stream.loop = true
+	music.stream = stream
+	music.volume_db = _music_db()
+	add_child(music)
+
+
+const BAKED_DIR := "res://assets/baked/"
+const BAKED_TEX := ["troop_swarm_you", "troop_swarm_foe", "gun_1", "gun_2", "gun_3",
+	"tower_base_grey", "gun_1_grey", "cannon_1_grey", "frost_1_grey", "sniper_1_grey"]
+var bake_now := false        ## Set by tests/bake_assets.gd: derive everything instead of loading it.
+
+
+## Loads what _derive_assets makes, from assets/baked/. False if it's missing
+## (then the game derives it at startup, slower).
+func _load_baked() -> bool:
+	# JSON files are imported as JSON resources: load() works in the editor
+	# and in exports (the raw file isn't in the pack).
+	var path := BAKED_DIR + "meta.json"
+	if not ResourceLoader.exists(path):
+		return false
+	var meta: Dictionary = (load(path) as JSON).data
+	for key in BAKED_TEX:
+		if not ResourceLoader.exists(BAKED_DIR + key + ".png"):
+			return false
+	for key in BAKED_TEX:
+		tex[key] = load(BAKED_DIR + key + ".png")
+	for type in TURRET_ART:
+		for lv in [1, 2, 3]:
+			var key := "%s_%d" % [type, lv]
+			if not tex.has(key):
+				tex[key] = load("res://assets/sprites/%s.png" % TURRET_ART[type].files[lv - 1])
+	var pt: Array = meta.pad_tint
+	pad_tint = Color(pt[0], pt[1], pt[2])
+	turret_k = meta.turret_k
+	muzzle = meta.muzzle
+	mount_r = meta.mount_r
+	for key in meta.glow_tips:
+		glow_tips[key] = meta.glow_tips[key].map(func(v): return Vector2(v[0], v[1]))
+	return true
+
+
+## Writes the derived art and metrics to `dir` (see _load_baked).
+func save_baked(dir: String) -> void:
+	DirAccess.make_dir_recursive_absolute(dir)
+	for key in BAKED_TEX:
+		var img: Image = tex[key].get_image()
+		if img.is_compressed():
+			img.decompress()
+		img.clear_mipmaps()
+		img.save_png(dir.path_join(key + ".png"))
+	var tips := {}
+	for key in glow_tips:
+		tips[key] = glow_tips[key].map(func(v): return [v.x, v.y])
+	var meta := {"pad_tint": [pad_tint.r, pad_tint.g, pad_tint.b], "turret_k": turret_k,
+		"muzzle": muzzle, "mount_r": mount_r, "glow_tips": tips}
+	var f := FileAccess.open(dir.path_join("meta.json"), FileAccess.WRITE)
+	f.store_string(JSON.stringify(meta, "\t"))
+
+
+func _derive_assets() -> void:
 	# Planes get a crisp 1.5px #1B2230 outline, so three in a V stay apart.
 	for team in ["you", "foe"]:
 		tex["troop_swarm_" + team] = _outlined(tex["troop_swarm_" + team], 1.5 * PAINT_PX, TOWER_OUTLINE)
@@ -332,12 +427,6 @@ func _load_assets() -> void:
 				timg.decompress()
 			var used := timg.get_used_rect()
 			mount_r[key] = (used.end.y - t.get_height() / 2.0) / PAINT_PX * turret_k[key]
-	# Ground textures, repeating (the river and lawn sample them in the
-	# ground shader; the path draws world-anchored regions of the dirt).
-	dirt_tex = CanvasTexture.new()
-	dirt_tex.diffuse_texture = load("res://assets/sprites/ground_dirt.jpg")
-	dirt_tex.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
-	dirt_tex.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	# 60% desaturated copies for the Build cards you can't afford yet (after
 	# the steel recolor, so a grey Gun is still steel).
 	for name in ["tower_base", "gun_1", "cannon_1", "frost_1", "sniper_1"]:
@@ -352,19 +441,6 @@ func _load_assets() -> void:
 				img.set_pixel(x, y, Color(lerpf(c.r, l, 0.6), lerpf(c.g, l, 0.6), lerpf(c.b, l, 0.6), c.a))
 		img.generate_mipmaps()
 		tex[name + "_grey"] = ImageTexture.create_from_image(img)
-	for name in ["shot_gun", "shot_cannon", "shot_frost", "shot_sniper", "base_hit",
-			"build", "click", "error", "summon", "upgrade", "sell", "win", "lose", "coin"]:
-		sfx[name] = load("res://assets/sfx/%s.ogg" % name)
-	for i in 10:
-		var p := AudioStreamPlayer.new()
-		add_child(p)
-		players.append(p)
-	music = AudioStreamPlayer.new()
-	var stream: AudioStreamOggVorbis = load("res://assets/music/battle_loop.ogg")
-	stream.loop = true
-	music.stream = stream
-	music.volume_db = _music_db()
-	add_child(music)
 
 
 ## Grass, river and the fade past the world edge: one shader on a rect that
@@ -421,6 +497,9 @@ func _set_sim(s: Sim) -> void:
 	me = sim.sides[0]
 	foe = sim.sides[1]
 	selected_tower = null
+	_apply_biome(Biomes.name_for(sim.map_index))
+	if vfx != null:
+		vfx.clear()
 	queue_redraw()
 
 
@@ -436,6 +515,19 @@ func _process(delta: float) -> void:
 			ai.update(dt)
 			sim.step(dt)
 			remaining -= dt
+		_spawn_vfx()
+		# Slow frames (an old phone): fewer particles until it recovers.
+		vfx.quality = maxf(0.35, vfx.quality - 0.04) if delta > 1.0 / 40.0 else minf(1.0, vfx.quality + 0.005)
+		var vd := minf(delta, 0.1) * speed
+		vfx.view = _view_world()
+		vfx.update(vd)
+		vfx.ambient(vd)
+		for s in sim.sides:
+			vfx.keep_smoke(s.base_pos(), 1.0 - clampf(float(s.lives) / 12.0, 0.0, 1.0), vd)
+	elif screen == "menu":
+		vfx.view = _view_world()
+		vfx.update(delta)
+		vfx.ambient(delta)
 	_sounds_from_events(delta)
 	_animate_towers(delta)
 	_juice(delta)
@@ -457,6 +549,91 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
+const DECOR_KINDS := {"tree_big": "tree_big", "tree_small": "tree_small", "tree_round": "tree_round",
+	"bush": "bush", "rock_a": "rock", "rock_b": "rock", "rock_c": "rock", "hq_you": "hq_you", "hq_foe": "hq_foe"}
+
+
+## Dresses the field in a biome: textures, decor art, colors, ambient life.
+func _apply_biome(name: String) -> void:
+	if name == biome_name or ground == null:
+		return
+	biome_name = name
+	biome = Biomes.get_biome(name)
+	if meadow_tex.is_empty():
+		for kind in DECOR_KINDS:
+			meadow_tex[kind] = tex[kind]
+	for kind in DECOR_KINDS:
+		tex[kind] = meadow_tex[kind]
+		if biome.decor != "":
+			var path := Biomes.DIR + "%s/%s.png" % [biome.decor, DECOR_KINDS[kind]]
+			if kind == "rock_b" and ResourceLoader.exists(path.replace("rock", "rock_b")):
+				path = path.replace("rock", "rock_b")
+			if ResourceLoader.exists(path):
+				tex[kind] = load(path)
+	for prop in biome.props:
+		var cut: int = prop.find("_")
+		var path := Biomes.DIR + "%s/%s.png" % [prop.substr(0, cut), prop.substr(cut + 1)]
+		tex[prop] = load(path) if ResourceLoader.exists(path) else null
+	decor_tint = DECOR_TINT if biome.decor == "" else {}
+	var mat := ground.material as ShaderMaterial
+	mat.set_shader_parameter("grass_tex", load(biome.grass))
+	mat.set_shader_parameter("water_tex", load(biome.water))
+	mat.set_shader_parameter("me_grass", biome.me_grass)
+	mat.set_shader_parameter("foe_grass", biome.foe_grass)
+	mat.set_shader_parameter("water", biome.water_col)
+	mat.set_shader_parameter("bank", biome.bank)
+	mat.set_shader_parameter("wet_bank", biome.wet_bank)
+	mat.set_shader_parameter("water_mode", biome.water_mode)
+	mat.set_shader_parameter("lawn_contrast", biome.lawn[0])
+	mat.set_shader_parameter("lawn_flat", biome.lawn[1])
+	mat.set_shader_parameter("lawn_sat", biome.lawn[2])
+	if biome.has("grass_mean"):
+		mat.set_shader_parameter("grass_mean", biome.grass_mean)
+	if biome.has("water_mean"):
+		mat.set_shader_parameter("water_mean", biome.water_mean)
+	dirt_tex.diffuse_texture = load(biome.dirt)
+	ground_col = biome.ground_col
+	self_modulate = biome.grade
+	if vfx != null:
+		vfx.biome = name
+	_mood()
+
+
+## Starts the particles for each new game effect (each is seen once).
+func _spawn_vfx() -> void:
+	for e in sim.effects:
+		if e.has("_v"):
+			continue
+		e._v = true
+		match e.kind:
+			"shot":
+				var to: Vector2 = e.pos
+				var dir: Vector2 = (to - e.from).normalized()
+				var big: bool = e.tower == "sniper"
+				vfx.tracer(_drawn_at(e.from) + dir * 14.0, to, e.ttl, Color(1.0, 0.8, 0.45, 0.8) if not big
+					else Color(1.0, 0.9, 0.6, 1.0), 7.0 if not big else 10.0)
+				vfx.later(e.ttl, func(): vfx.impact(to, dir, big))
+			"boom":
+				var at: Vector2 = e.pos
+				var r: float = e.radius
+				vfx.tracer(_drawn_at(e.from), at, 0.06, Color(1.0, 0.6, 0.3, 0.9), 9.0)
+				vfx.later(0.06, func(): vfx.explosion(at, r, ground_col))
+			"frost":
+				var at: Vector2 = e.pos
+				var r: float = e.radius
+				vfx.tracer(_drawn_at(e.from), at, 0.06, Color(0.5, 0.85, 1.0, 0.9), 9.0)
+				vfx.later(0.06, func(): vfx.frost_burst(at, r))
+			"death":
+				var vis: Dictionary = e.get("vis", {})
+				vfx.death(vis.get("last", e.pos), e.size, e.type, MONSTER_ART.has(e.type), ground_col)
+			"build":
+				vfx.build(e.pos, ground_col)
+			"upgrade":
+				vfx.upgrade(e.pos, 2)
+			"hit_base":
+				vfx.base_hit(e.pos)
+
+
 ## After a loss the battlefield slowly darkens and loses some color.
 func _mood() -> void:
 	var k := 0.0
@@ -468,7 +645,8 @@ func _mood() -> void:
 	modulate = Color.WHITE.lerp(Color(0.52, 0.565, 0.64), k)
 	var mat := ground.material as ShaderMaterial
 	mat.set_shader_parameter("desaturate", k * 0.55)
-	mat.set_shader_parameter("tint", Vector3(1, 1, 1).lerp(Vector3(0.52, 0.565, 0.64), k))
+	var gr: Color = biome.get("grade", Color.WHITE)
+	mat.set_shader_parameter("tint", Vector3(gr.r, gr.g, gr.b) * Vector3(1, 1, 1).lerp(Vector3(0.52, 0.565, 0.64), k))
 
 
 ## Screen layout. The canvas is stretched (canvas_items, aspect expand) so
@@ -1194,6 +1372,7 @@ func _draw() -> void:
 	for s in sim.sides:
 		_draw_lane(s)
 	_draw_river()
+	vfx.draw_layer(self, Vfx.GROUND)
 	_draw_clouds()
 	for s in sim.sides:
 		# A crown within 30px of a tower thins to 60%, so a tower built
@@ -1213,7 +1392,7 @@ func _draw() -> void:
 			# Drawn by a size ladder (pebble < bush < rock < tower < tree);
 			# the blocking radius stays the Sim's.
 			var k: float = DECOR_PX[d.kind] / (FRAME_R[d.kind] * 2.0)
-			var tint: Color = DECOR_TINT.get(d.kind, Color.WHITE)
+			var tint: Color = decor_tint.get(d.kind, Color.WHITE)
 			tint.a = thin[d]
 			var w := _sway_of(d.kind, d.pos)
 			_spr(self, tex[d.kind], d.pos, sin(d.angle) * 0.25 + w.x, k * w.y, tint)
@@ -1263,6 +1442,7 @@ func _draw() -> void:
 					_draw_troop(s, t)
 	_draw_swarm_vs()
 	_draw_effects()
+	vfx.draw_layer(self, Vfx.OVER)
 	# Base numbers go over the troops, so they stay readable in a crowd.
 	for s in sim.sides:
 		_draw_lives(s)
@@ -1321,7 +1501,7 @@ func _draw_lane(s: Side) -> void:
 	# Trodden grass along the path, then the path's shadow: one outline
 	# polygon each, so the see-through layers never double up at bends.
 	for poly in Geometry2D.offset_polyline(s.lane.points, half + 9.0, Geometry2D.JOIN_MITER, Geometry2D.END_SQUARE):
-		draw_colored_polygon(poly, Color(Color("3a4f1e"), 0.14))
+		draw_colored_polygon(poly, Color(biome.trodden, 0.14))
 	for poly in Geometry2D.offset_polyline(s.lane.points, half + 5.0, Geometry2D.JOIN_MITER, Geometry2D.END_SQUARE):
 		draw_colored_polygon(_offset(poly, Vector2(0, 3)), Color(0, 0, 0, 0.16))
 	if not path_fx.has(s.id):
@@ -1335,7 +1515,7 @@ func _draw_lane(s: Side) -> void:
 ## beside the road are drawn whole and clear of it, see _pad_fit.)
 func _draw_dirt(s: Side, clip := Rect2()) -> void:
 	var half := Balance.PATH_WIDTH / 2.0
-	for layer in [[half + 3.0, Color("6e4521")], [half + 1.0, Color("86592f")]]:
+	for layer in [[half + 3.0, biome.edge[0]], [half + 1.0, biome.edge[1]]]:
 		for r in _lane_rects(s, layer[0]):
 			if clip.has_area():
 				r = r.intersection(clip)
@@ -1345,6 +1525,7 @@ func _draw_dirt(s: Side, clip := Rect2()) -> void:
 	# Drawn in 1px steps from dark at the edge to full in the middle (every
 	# step opaque, so overlaps at the bends never double up): a soft dip.
 	var k := dirt_tex.diffuse_texture.get_width() / DIRT_TILE
+	var dt: Color = biome.get("dirt_tint", Color.WHITE)
 	for i in 7:
 		var f := i / 6.0
 		var shade := lerpf(0.66, 1.0, 1.0 - pow(1.0 - f, 2.0))
@@ -1353,7 +1534,7 @@ func _draw_dirt(s: Side, clip := Rect2()) -> void:
 				r = r.intersection(clip)
 			if r.has_area():
 				draw_texture_rect_region(dirt_tex, r, Rect2(r.position * k, r.size * k),
-					Color(shade * 1.02, shade, shade * 0.97))
+					Color(shade * 1.02, shade, shade * 0.97) * dt)
 	# A few small stones along the inner edges.
 	for st in path_fx[s.id].stones:
 		if clip.has_area() and not clip.grow(4.0).has_point(st.pos):
@@ -1597,14 +1778,14 @@ func _draw_scatter(s: Side) -> void:
 	if not scatter.has(s.id):
 		scatter[s.id] = _make_scatter(s)
 	for d in scatter[s.id]:
-		if d.kind in ["tuft", "flowers", "stones"]:
+		if d.kind in ["tuft", "flowers", "stones", "prop"]:
 			_draw_ground_detail(d)
 			continue
 		if d.kind == "scuff":
 			# One merged outline per layer, so overlapping blobs never
 			# double-darken into a smudge (a soft core and edge, at most 0.14).
 			for poly in d.polys:
-				draw_colored_polygon(poly, Color(Color("7a5a32"), 0.07))
+				draw_colored_polygon(poly, Color(biome.scuff, 0.07))
 		else:
 			_spr(self, tex[d.tex], d.pos + Vector2(1, 2), d.angle, d.scale, Color(0, 0, 0, 0.2))
 			_spr(self, tex[d.tex], d.pos, d.angle, d.scale, d.color)
@@ -1670,7 +1851,7 @@ func _make_ground_detail(s: Side, taken: Array) -> Array:
 	var out := []
 	var field: Rect2 = s.field.grow(-18.0)
 	var half := Balance.PATH_WIDTH / 2.0
-	var kinds := ["tuft", "flowers", "tuft", "stones", "tuft", "tuft"]
+	var kinds := ["tuft", "flowers", "tuft", "stones", "prop", "tuft", "prop", "tuft"]
 	var flower_cols := [Color("f4efe0"), Color("f2d65c"), Color("e9b7d0"), Color("c9b8f0")]
 	var lane_gap := func(p: Vector2) -> float:
 		var d := INF
@@ -1685,6 +1866,11 @@ func _make_ground_detail(s: Side, taken: Array) -> Array:
 				or p.distance_to(s.lane.points[0]) < 50.0:
 			continue
 		var kind: String = kinds[out.size() % kinds.size()]
+		var props: Array = biome.props.filter(func(n): return tex.get(n) != null)
+		if kind == "flowers" and not biome.flowers:
+			kind = "prop"
+		if kind == "prop" and props.is_empty():
+			kind = "tuft"
 		var clear := true
 		for d in s.decor:
 			if p.distance_to(d.pos) < d.radius + 12.0:
@@ -1699,6 +1885,10 @@ func _make_ground_detail(s: Side, taken: Array) -> Array:
 			continue
 		var it := {"kind": kind, "pos": p}
 		match kind:
+			"prop":
+				it.tex = props[rng.randi() % props.size()]
+				it.angle = rng.randf_range(-0.6, 0.6)
+				it.scale = rng.randf_range(0.19, 0.25)
 			"tuft":
 				# 6-9 tapered blades fanning up from one root, 10-14 px.
 				var blades := []
@@ -1729,6 +1919,11 @@ func _make_ground_detail(s: Side, taken: Array) -> Array:
 
 func _draw_ground_detail(d: Dictionary) -> void:
 	match d.kind:
+		"prop":
+			var t: Texture2D = tex.get(d.tex)
+			if t != null:
+				_spr(self, t, d.pos + Vector2(1.5, 2.5), d.angle, d.scale, Color(0, 0, 0, 0.22))
+				_spr(self, t, d.pos, d.angle, d.scale, Color(0.96, 0.96, 0.96))
 		"tuft":
 			# A faint soft shadow under the root, then each blade as a filled
 			# taper: #5E9A34 body (a few darker #4A7F2A) to a #A8D45A tip.
@@ -1739,9 +1934,9 @@ func _draw_ground_detail(d: Dictionary) -> void:
 				var root: Vector2 = b[0]
 				var tip: Vector2 = b[1]
 				var side: Vector2 = (tip - root).normalized().orthogonal() * (b[2] / 2.0)
-				var body := Color("4a7f2a") if b[3] else Color("5e9a34")
+				var body: Color = biome.tuft[0] if b[3] else biome.tuft[1]
 				draw_polygon(PackedVector2Array([root - side, root + side, tip]),
-					PackedColorArray([Color(body, 0.8), Color(body, 0.8), Color(Color("a8d45a"), 0.8)]))
+					PackedColorArray([Color(body, 0.8), Color(body, 0.8), Color(biome.tuft[2], 0.8)]))
 		"flowers":
 			for f in d.dots:
 				var c: Vector2 = f[0]
@@ -1822,7 +2017,7 @@ func _make_props(s: Side, rng: RandomNumberGenerator, taken: Array) -> Array:
 			0:
 				out.append({"kind": "prop", "pos": p, "tex": "bush", "angle": rng.randf_range(-0.5, 0.5),
 					"scale": rng.randf_range(0.14, 0.17) if sp[1] == "edge" else rng.randf_range(0.19, 0.23),
-					"color": DECOR_TINT.bush})
+					"color": decor_tint.get("bush", Color.WHITE)})
 			1:
 				for k in 2:
 					out.append({"kind": "prop", "pos": p + Vector2(k * 7.0 - 3.5, k * 3.0 - 1.5),
@@ -1830,7 +2025,7 @@ func _make_props(s: Side, rng: RandomNumberGenerator, taken: Array) -> Array:
 						"scale": rng.randf_range(0.13, 0.16) * (1.0 - k * 0.25), "color": Color(0.9, 0.9, 0.86)})
 			2:
 				out.append({"kind": "prop", "pos": p, "tex": "tree_small", "angle": rng.randf_range(-0.4, 0.4),
-					"scale": rng.randf_range(0.36, 0.42), "color": DECOR_TINT.tree_small})
+					"scale": rng.randf_range(0.36, 0.42), "color": decor_tint.get("tree_small", Color.WHITE)})
 	return out
 
 
@@ -1878,7 +2073,7 @@ func _draw_frame() -> void:
 	for d in shown:
 		if d.hedge:
 			var x0: float = 0.0 if d.pos.x < Sim.WORLD.x / 2.0 else Sim.WORLD.x - 12.0
-			draw_rect(Rect2(x0, d.pos.y - 7.0, 12.0, 14.0), Color("2f5a23"))
+			draw_rect(Rect2(x0, d.pos.y - 7.0, 12.0, 14.0), biome.get("hedge_bed", Color("2f5a23")))
 	for d in shown:
 		_shadow(self, d.pos + Vector2(4, 6) * minf(d.r / 20.0, 1.5), d.r * 0.9,
 			0.08 if d.hedge else (0.3 if d.kind.begins_with("tree") else 0.22))
@@ -1945,7 +2140,7 @@ const FRAME_R := {"tree_big": 64.0, "tree_round": 64.0, "tree_small": 31.0, "bus
 
 
 func _frame_item(rng: RandomNumberGenerator, kind: String, pos: Vector2, scale: float) -> Dictionary:
-	var tint: Color = DECOR_TINT.get(kind, Color(0.9, 0.9, 0.88))
+	var tint: Color = decor_tint.get(kind, Color(0.9, 0.9, 0.88) if biome_name == "meadow" else Color(0.95, 0.95, 0.95))
 	# Each half's greens lean toward its own grass.
 	if pos.y < Sim.WORLD.y / 2.0 and kind.begins_with("tree") or kind == "bush" and pos.y < 344.0:
 		tint = tint * Color(1.04, 1.0, 0.9)
@@ -2069,7 +2264,8 @@ func _make_frame() -> Array:
 				var it := _frame_item(rng, "tree_small" if big else "bush", p,
 					rng.randf_range(0.36, 0.42) if big else rng.randf_range(0.2, 0.26))
 				it.hedge = true
-				it.tint = (it.tint * Color(0.8, 0.88, 0.74)) if not big else it.tint
+				if biome_name == "meadow" and not big:
+					it.tint = it.tint * Color(0.8, 0.88, 0.74)
 				if big:
 					it.pos.x += inward * 2.0
 				out.append(it)
@@ -2121,6 +2317,8 @@ func _make_path_fx(s: Side) -> Dictionary:
 
 ## Lily pads on the water and reed tufts on both banks. Visual only.
 func _make_river() -> Array:
+	if biome.water_mode != 0:
+		return []  # No lilies or reeds on ice or lava.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = sim.map_index * 41 + 9
 	var out := []
@@ -2165,7 +2363,7 @@ func _draw_river() -> void:
 	# Three sun glints riding the current (8px/s): a small four-point star
 	# that twinkles but never fully goes, so a still frame shows them too.
 	var span := Sim.WORLD.x + 80.0
-	for i in 3:
+	for i in (3 if biome.water_mode != 2 else 0):
 		var x := fmod(i * span / 3.0 + 170.0 + anim * 8.0, span) - 40.0
 		var p := Vector2(x, 344.0 + [-2.0, 2.5, 0.0][i])
 		var tw := 0.55 + 0.45 * sin(anim * 2.3 + i * 2.1)
@@ -2194,7 +2392,7 @@ func _draw_river() -> void:
 				for b in d.blades:
 					draw_line(b[0] + Vector2(1, 1), b[1] + Vector2(1, 1), Color(0, 0, 0, 0.12), 2.0, true)
 				for b in d.blades:
-					draw_line(b[0], b[1], Color("4f7a34"), 2.0, true)
+					draw_line(b[0], b[1], biome.tuft[0].darkened(0.1), 2.0, true)
 				# Two cattail heads.
 				for b in [d.blades[1], d.blades[-2]]:
 					var tip: Vector2 = b[1]
@@ -2464,20 +2662,12 @@ func _on_tower_fired(s: Side, t: Dictionary) -> void:
 	var key := "%s_%d" % [t.type, lv]
 	var dir := Vector2.UP.rotated(t.va)
 	var tip: Vector2 = c + dir * muzzle[key] * LEVEL_STEP[lv - 1]
+	vfx.muzzle(t.type, tip, dir, lv)
 	match t.type:
-		"cannon":
-			for i in 3:
-				fx.append({"kind": "smoke", "pos": tip, "vel": dir.rotated(randf_range(-0.6, 0.6)) * randf_range(8, 20),
-					"t": 0.0, "life": randf_range(0.5, 0.8), "r": 4.0, "col": Color(0.82, 0.8, 0.76)})
 		"gun":
 			t.barrel = 1 - t.get("barrel", 0)
 			fx.append({"kind": "shell", "pos": c + dir.orthogonal() * 6.0,
 				"vel": dir.orthogonal() * randf_range(26, 40) - dir * 6.0, "t": 0.0, "life": 0.35})
-			fx.append({"kind": "smoke", "pos": tip, "vel": dir * 10.0, "t": 0.0, "life": 0.3, "r": 2.5,
-				"col": Color(0.9, 0.9, 0.88)})
-		"sniper":
-			fx.append({"kind": "smoke", "pos": tip, "vel": dir * 6.0, "t": 0.0, "life": 0.5, "r": 3.0,
-				"col": Color(0.85, 0.85, 0.85)})
 		"frost":
 			for i in 4:
 				fx.append({"kind": "drop", "pos": tip, "vel": dir.rotated(randf_range(-0.9, 0.9)) * randf_range(10, 22),
@@ -2538,25 +2728,37 @@ func _tower_art(ci: CanvasItem, c: Vector2, type: String, k: float, ours: bool,
 			Color(0, 0, 0, 0.3 * alpha))
 		_spr(ci, ct, cc, angle, turret_k[type + "_1"] * fk / PAINT_PX, mod)
 		return
-	ci.draw_circle(c, (RIM_OUT + 1.5) * k, Color(TOWER_OUTLINE * mod, alpha), true, -1.0, true)
-	ci.draw_circle(c, RIM_OUT * k, Color(rim * mod, alpha), true, -1.0, true)
-	# A thin dark line between the rim and the pad's skirt.
-	ci.draw_circle(c, (RIM_BAND + 0.6) * k, Color(TOWER_OUTLINE * mod, alpha * 0.8), true, -1.0, true)
-	# The skirt slopes down from the face: lit up-left, shaded down-right.
-	var skirt := PAD_SKIRT
-	if grey:
-		skirt = skirt.lerp(Color(skirt.get_luminance(), skirt.get_luminance(), skirt.get_luminance()), 0.5)
-	ci.draw_circle(c, RIM_BAND * k, Color(skirt * mod, alpha), true, -1.0, true)
-	ci.draw_circle(c + Vector2(-1.3, -1.3) * k, (RIM_IN + 1.6) * k, Color(skirt.lightened(0.24) * mod, alpha),
-		true, -1.0, true)
-	ci.draw_circle(c + Vector2(1.2, 1.7) * k, (RIM_IN + 1.6) * k, Color(skirt.darkened(0.42) * mod, alpha),
-		true, -1.0, true)
-	# The raised face: the painted stone, toned to PAD_FACE, with a thin
-	# lit edge up-left.
-	var base: Texture2D = tex["tower_base" + g]
-	ci.draw_circle(c, (RIM_IN + 0.4) * k, Color(TOWER_OUTLINE * mod, alpha * 0.5), true, -1.0, true)
-	_spr(ci, base, c, 0.0, k * RIM_IN * 2.0 / base.get_width(), Color(pad_tint * mod, alpha))
-	ci.draw_arc(c, (RIM_IN - 0.7) * k, PI * 0.9, PI * 1.6, 16, Color(1, 1, 1, 0.18 * alpha), 1.3 * k, true)
+	var painted: Texture2D = tex.get("tower_base_l%d" % lv)
+	if painted != null:
+		# The painted platform for this level (wooden palisade, stone
+		# battlements, gilded marble), a dark outline and the level's rim
+		# color as a thin band round it.
+		ci.draw_circle(c, (RIM_OUT + 1.5) * k, Color(TOWER_OUTLINE * mod, alpha), true, -1.0, true)
+		ci.draw_circle(c, (RIM_OUT + 0.4) * k, Color(rim * mod, alpha), true, -1.0, true)
+		var pm := mod
+		if grey:
+			pm = Color(mod.r * 0.8, mod.g * 0.8, mod.b * 0.8, mod.a)
+		_spr(ci, painted, c, 0.0, k * (RIM_OUT - 0.6) * 2.0 / painted.get_width(), Color(pm, alpha))
+	else:
+		ci.draw_circle(c, (RIM_OUT + 1.5) * k, Color(TOWER_OUTLINE * mod, alpha), true, -1.0, true)
+		ci.draw_circle(c, RIM_OUT * k, Color(rim * mod, alpha), true, -1.0, true)
+		# A thin dark line between the rim and the pad's skirt.
+		ci.draw_circle(c, (RIM_BAND + 0.6) * k, Color(TOWER_OUTLINE * mod, alpha * 0.8), true, -1.0, true)
+		# The skirt slopes down from the face: lit up-left, shaded down-right.
+		var skirt := PAD_SKIRT
+		if grey:
+			skirt = skirt.lerp(Color(skirt.get_luminance(), skirt.get_luminance(), skirt.get_luminance()), 0.5)
+		ci.draw_circle(c, RIM_BAND * k, Color(skirt * mod, alpha), true, -1.0, true)
+		ci.draw_circle(c + Vector2(-1.3, -1.3) * k, (RIM_IN + 1.6) * k, Color(skirt.lightened(0.24) * mod, alpha),
+			true, -1.0, true)
+		ci.draw_circle(c + Vector2(1.2, 1.7) * k, (RIM_IN + 1.6) * k, Color(skirt.darkened(0.42) * mod, alpha),
+			true, -1.0, true)
+		# The raised face: the painted stone, toned to PAD_FACE, with a thin
+		# lit edge up-left.
+		var base: Texture2D = tex["tower_base" + g]
+		ci.draw_circle(c, (RIM_IN + 0.4) * k, Color(TOWER_OUTLINE * mod, alpha * 0.5), true, -1.0, true)
+		_spr(ci, base, c, 0.0, k * RIM_IN * 2.0 / base.get_width(), Color(pad_tint * mod, alpha))
+		ci.draw_arc(c, (RIM_IN - 0.7) * k, PI * 0.9, PI * 1.6, 16, Color(1, 1, 1, 0.18 * alpha), 1.3 * k, true)
 	if part == 0:
 		_turret_art(ci, c, type, k, angle, recoil, alpha, mod, turret, key, lv)
 
@@ -3325,12 +3527,19 @@ func _draw_troop(s: Side, t: Dictionary) -> void:
 	var gait: float = t.vis.ph + t.dist / STRIDE.get(t.type, 30.0) * TAU
 	_troop_art(self, pos, t.type, ours, t.vis.ang, k, c, alpha * fade, true,
 		false, gait)
-	if t.type in ["ogre", "troll"]:
-		# Dust at each heavy footfall.
+	if not t.type in FLYERS:
 		var step := int(floor(gait / PI))
 		if step != t.vis.get("step", step):
-			fx.append({"kind": "dust", "pos": pos + Vector2(randf_range(-6, 6), randf_range(2, 8)),
-				"t": 0.0, "life": 0.5, "r": 7.0})
+			if t.type in ["ogre", "troll"]:
+				# Dust at each heavy footfall.
+				fx.append({"kind": "dust", "pos": pos + Vector2(randf_range(-6, 6), randf_range(2, 8)),
+					"t": 0.0, "life": 0.5, "r": 7.0})
+			if biome_name in ["winter", "desert"]:
+				# Prints left in snow and sand, alternating feet (tracks for the tank).
+				var side_v: Vector2 = heading.orthogonal() * (3.0 if step % 2 == 0 else -3.0) * t.vis.k
+				var big: bool = t.type in ["brute", "ogre", "troll", "beetle"]
+				vfx.footprint(pos + side_v, 4.5 if big else 3.0,
+					Color(0.35, 0.45, 0.6, 0.22) if biome_name == "winter" else Color(0.45, 0.3, 0.15, 0.18))
 		t.vis.step = step
 	if alpha < 1.0:
 		return
@@ -3392,15 +3601,8 @@ func _draw_effects() -> void:
 					draw_line(p - dir * 12.0, p, Color(1.0, 0.85, 0.35, 0.55), 4.0, true)
 					draw_line(p - dir * 7.0, p, Color(1.0, 0.95, 0.7), 2.0, true)
 					draw_circle(p, 2.5, Color(1, 1, 0.85))
-			"boom":
-				draw_arc(e.pos, e.radius * (1.05 - k * 0.6), 0, TAU, 32, Color(1, 0.85, 0.55, 0.3 * k + 0.05),
-					3.0, true)
-				_spr(self, tex.blast, e.pos, k * 2.0, e.radius / 64.0 * (1.2 - k * 0.4),
-					Color(1, 0.75, 0.4, k))
-				_spr(self, tex.fire, e.pos, 0.0, 0.25, Color(1, 1, 1, k))
-			"frost":
-				draw_circle(e.pos, e.radius * (1.1 - k * 0.3), Color(0.6, 0.9, 1.0, k * 0.35))
-				_spr(self, tex.spark, e.pos, k * 3.0, 0.3, Color(0.8, 0.95, 1.0, k))
+			"boom", "frost":
+				pass  # Drawn as particles (Vfx.explosion / frost_burst).
 			"bounty":
 				# "+N" on a small dark pill (#10151F, like the gate's "+N"),
 				# so it reads on lawn and path alike: bright gold for our
@@ -3456,11 +3658,6 @@ func _draw_death(e: Dictionary, u: float) -> void:
 		t = tex["troop_%s_%s" % [type, "foe" if not ours else "you"]]
 	var base_sc: float = 1.0 / PAINT_PX * (SWARM_K if type == "swarm" else 1.0) * vis.get("k", 1.0)
 	var flash := Color(2.2, 2.2, 2.2) if u < 0.08 else Color.WHITE
-	# Dust under everything but the fliers.
-	if not type in FLYERS:
-		var r: float = e.size * (1.0 + u * 1.6)
-		draw_circle(pos, r, Color(0.85, 0.8, 0.7, (1.0 - u) * 0.32))
-		_spr(self, tex.debris, pos, u, (e.size / 28.0) * (0.8 + u * 0.6), Color(0.35, 0.3, 0.25, 1.0 - u))
 	if t == null:
 		return
 	match type:
@@ -3487,10 +3684,6 @@ func _draw_death(e: Dictionary, u: float) -> void:
 				draw_circle(pos + fall * 0.5, 3.0 + 5.0 * u, Color(0.25, 0.25, 0.25, 0.35 * (1.0 - u)))
 		"brute":
 			# Blast, then a scorched, smoking wreck that fades.
-			if u < 0.45:
-				var b := u / 0.45
-				_spr(self, tex.blast, pos, b * 2.0, e.size / 64.0 * (1.0 + b * 1.2), Color(1, 0.7, 0.35, 1.0 - b))
-				_spr(self, tex.fire, pos, 0.0, 0.3 * (1.0 + b), Color(1, 1, 1, 1.0 - b))
 			_spr_xy(self, t, pos, ang + u * 0.25, base_sc, base_sc, Color(Color(0.3, 0.27, 0.25), 1.0 - u * u))
 			draw_circle(pos + Vector2(u * 4.0, -u * 16.0), 5.0 + u * 7.0, Color(0.2, 0.2, 0.2, 0.3 * (1.0 - u)))
 		_:
@@ -4600,13 +4793,16 @@ func _paint_map_card(b: Button, st: Dictionary, i: int) -> void:
 		Gfx.rounded(b, r.grow(3), Gfx.GOLD, 11)
 	Gfx.rounded(b, r, Gfx.SLATE_HI.lightened(0.06 if st.hover else 0.0), 9)
 	var th := Rect2(r.position + Vector2(7, 7), Vector2(r.size.x - 14, 58))
-	Gfx.rounded(b, th, Color("587a3a"), 6)
+	var bd: Dictionary = Biomes.DATA[Biomes.name_for(i)]
+	Gfx.rounded(b, th, bd.me_grass.darkened(0.12), 6)
+	# The biome's river along the bottom of the thumbnail.
+	b.draw_rect(Rect2(th.position + Vector2(0, th.size.y - 5), Vector2(th.size.x, 3)), bd.water_col)
 	var pts := PackedVector2Array()
 	for p in Maps.LIST[i].points:
 		pts.append(th.position + Vector2(8.0 + (p.x / Sim.WORLD.x) * (th.size.x - 16.0),
 			(p.y - Sim.AI_FIELD.position.y) / Sim.AI_FIELD.size.y * (th.size.y - 8) + 4))
-	b.draw_polyline(pts, Color("6b4a2b"), 6.0, true)
-	b.draw_polyline(pts, Color("d2a76a"), 4.0, true)
+	b.draw_polyline(pts, bd.edge[0], 6.0, true)
+	b.draw_polyline(pts, bd.edge[1].lightened(0.35), 4.0, true)
 	# Start (your troops enter) and end (the enemy base), white-rimmed.
 	for e in [[pts[0], DISC_YOU], [pts[pts.size() - 1], DISC_FOE]]:
 		b.draw_circle(e[0], 7.0, Color.WHITE)
