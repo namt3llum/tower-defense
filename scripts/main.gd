@@ -260,6 +260,10 @@ var touch_input := false    ## Last input was a touch (hides the keys line).
 var px_scale := 1.0         ## Physical pixels per world pixel.
 var vfx: Vfx                ## Particles and ground marks (scripts/vfx.gd).
 var ground_col := Color("8a6a48")  ## Debris and dust color of this map's road.
+var biome := {}             ## This map's biome (scripts/biomes.gd).
+var biome_name := ""
+var decor_tint := DECOR_TINT ## Shade on painted decor (the meadow's only).
+var meadow_tex := {}        ## The meadow's own decor textures, kept while another biome swaps them out.
 
 
 func _ready() -> void:
@@ -485,6 +489,7 @@ func _set_sim(s: Sim) -> void:
 	me = sim.sides[0]
 	foe = sim.sides[1]
 	selected_tower = null
+	_apply_biome(Biomes.name_for(sim.map_index))
 	if vfx != null:
 		vfx.clear()
 	queue_redraw()
@@ -534,6 +539,56 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
+const DECOR_KINDS := {"tree_big": "tree_big", "tree_small": "tree_small", "tree_round": "tree_round",
+	"bush": "bush", "rock_a": "rock", "rock_b": "rock", "rock_c": "rock"}
+
+
+## Dresses the field in a biome: textures, decor art, colors, ambient life.
+func _apply_biome(name: String) -> void:
+	if name == biome_name or ground == null:
+		return
+	biome_name = name
+	biome = Biomes.get_biome(name)
+	if meadow_tex.is_empty():
+		for kind in DECOR_KINDS:
+			meadow_tex[kind] = tex[kind]
+	for kind in DECOR_KINDS:
+		tex[kind] = meadow_tex[kind]
+		if biome.decor != "":
+			var path := Biomes.DIR + "%s/%s.png" % [biome.decor, DECOR_KINDS[kind]]
+			if kind == "rock_b" and ResourceLoader.exists(path.replace("rock", "rock_b")):
+				path = path.replace("rock", "rock_b")
+			if ResourceLoader.exists(path):
+				tex[kind] = load(path)
+	for prop in biome.props:
+		var cut: int = prop.find("_")
+		var path := Biomes.DIR + "%s/%s.png" % [prop.substr(0, cut), prop.substr(cut + 1)]
+		tex[prop] = load(path) if ResourceLoader.exists(path) else null
+	decor_tint = DECOR_TINT if biome.decor == "" else {}
+	var mat := ground.material as ShaderMaterial
+	mat.set_shader_parameter("grass_tex", load(biome.grass))
+	mat.set_shader_parameter("water_tex", load(biome.water))
+	mat.set_shader_parameter("me_grass", biome.me_grass)
+	mat.set_shader_parameter("foe_grass", biome.foe_grass)
+	mat.set_shader_parameter("water", biome.water_col)
+	mat.set_shader_parameter("bank", biome.bank)
+	mat.set_shader_parameter("wet_bank", biome.wet_bank)
+	mat.set_shader_parameter("water_mode", biome.water_mode)
+	mat.set_shader_parameter("lawn_contrast", biome.lawn[0])
+	mat.set_shader_parameter("lawn_flat", biome.lawn[1])
+	mat.set_shader_parameter("lawn_sat", biome.lawn[2])
+	if biome.has("grass_mean"):
+		mat.set_shader_parameter("grass_mean", biome.grass_mean)
+	if biome.has("water_mean"):
+		mat.set_shader_parameter("water_mean", biome.water_mean)
+	dirt_tex.diffuse_texture = load(biome.dirt)
+	ground_col = biome.ground_col
+	self_modulate = biome.grade
+	if vfx != null:
+		vfx.biome = name
+	_mood()
+
+
 ## Starts the particles for each new game effect (each is seen once).
 func _spawn_vfx() -> void:
 	for e in sim.effects:
@@ -576,7 +631,8 @@ func _mood() -> void:
 	modulate = Color.WHITE.lerp(Color(0.52, 0.565, 0.64), k)
 	var mat := ground.material as ShaderMaterial
 	mat.set_shader_parameter("desaturate", k * 0.55)
-	mat.set_shader_parameter("tint", Vector3(1, 1, 1).lerp(Vector3(0.52, 0.565, 0.64), k))
+	var gr: Color = biome.get("grade", Color.WHITE)
+	mat.set_shader_parameter("tint", Vector3(gr.r, gr.g, gr.b) * Vector3(1, 1, 1).lerp(Vector3(0.52, 0.565, 0.64), k))
 
 
 ## Screen layout. The canvas is stretched (canvas_items, aspect expand) so
@@ -1322,7 +1378,7 @@ func _draw() -> void:
 			# Drawn by a size ladder (pebble < bush < rock < tower < tree);
 			# the blocking radius stays the Sim's.
 			var k: float = DECOR_PX[d.kind] / (FRAME_R[d.kind] * 2.0)
-			var tint: Color = DECOR_TINT.get(d.kind, Color.WHITE)
+			var tint: Color = decor_tint.get(d.kind, Color.WHITE)
 			tint.a = thin[d]
 			var w := _sway_of(d.kind, d.pos)
 			_spr(self, tex[d.kind], d.pos, sin(d.angle) * 0.25 + w.x, k * w.y, tint)
@@ -1431,7 +1487,7 @@ func _draw_lane(s: Side) -> void:
 	# Trodden grass along the path, then the path's shadow: one outline
 	# polygon each, so the see-through layers never double up at bends.
 	for poly in Geometry2D.offset_polyline(s.lane.points, half + 9.0, Geometry2D.JOIN_MITER, Geometry2D.END_SQUARE):
-		draw_colored_polygon(poly, Color(Color("3a4f1e"), 0.14))
+		draw_colored_polygon(poly, Color(biome.trodden, 0.14))
 	for poly in Geometry2D.offset_polyline(s.lane.points, half + 5.0, Geometry2D.JOIN_MITER, Geometry2D.END_SQUARE):
 		draw_colored_polygon(_offset(poly, Vector2(0, 3)), Color(0, 0, 0, 0.16))
 	if not path_fx.has(s.id):
@@ -1445,7 +1501,7 @@ func _draw_lane(s: Side) -> void:
 ## beside the road are drawn whole and clear of it, see _pad_fit.)
 func _draw_dirt(s: Side, clip := Rect2()) -> void:
 	var half := Balance.PATH_WIDTH / 2.0
-	for layer in [[half + 3.0, Color("6e4521")], [half + 1.0, Color("86592f")]]:
+	for layer in [[half + 3.0, biome.edge[0]], [half + 1.0, biome.edge[1]]]:
 		for r in _lane_rects(s, layer[0]):
 			if clip.has_area():
 				r = r.intersection(clip)
@@ -1707,14 +1763,14 @@ func _draw_scatter(s: Side) -> void:
 	if not scatter.has(s.id):
 		scatter[s.id] = _make_scatter(s)
 	for d in scatter[s.id]:
-		if d.kind in ["tuft", "flowers", "stones"]:
+		if d.kind in ["tuft", "flowers", "stones", "prop"]:
 			_draw_ground_detail(d)
 			continue
 		if d.kind == "scuff":
 			# One merged outline per layer, so overlapping blobs never
 			# double-darken into a smudge (a soft core and edge, at most 0.14).
 			for poly in d.polys:
-				draw_colored_polygon(poly, Color(Color("7a5a32"), 0.07))
+				draw_colored_polygon(poly, Color(biome.scuff, 0.07))
 		else:
 			_spr(self, tex[d.tex], d.pos + Vector2(1, 2), d.angle, d.scale, Color(0, 0, 0, 0.2))
 			_spr(self, tex[d.tex], d.pos, d.angle, d.scale, d.color)
@@ -1780,7 +1836,7 @@ func _make_ground_detail(s: Side, taken: Array) -> Array:
 	var out := []
 	var field: Rect2 = s.field.grow(-18.0)
 	var half := Balance.PATH_WIDTH / 2.0
-	var kinds := ["tuft", "flowers", "tuft", "stones", "tuft", "tuft"]
+	var kinds := ["tuft", "flowers", "tuft", "stones", "prop", "tuft", "prop", "tuft"]
 	var flower_cols := [Color("f4efe0"), Color("f2d65c"), Color("e9b7d0"), Color("c9b8f0")]
 	var lane_gap := func(p: Vector2) -> float:
 		var d := INF
@@ -1795,6 +1851,11 @@ func _make_ground_detail(s: Side, taken: Array) -> Array:
 				or p.distance_to(s.lane.points[0]) < 50.0:
 			continue
 		var kind: String = kinds[out.size() % kinds.size()]
+		var props: Array = biome.props.filter(func(n): return tex.get(n) != null)
+		if kind == "flowers" and not biome.flowers:
+			kind = "prop"
+		if kind == "prop" and props.is_empty():
+			kind = "tuft"
 		var clear := true
 		for d in s.decor:
 			if p.distance_to(d.pos) < d.radius + 12.0:
@@ -1809,6 +1870,10 @@ func _make_ground_detail(s: Side, taken: Array) -> Array:
 			continue
 		var it := {"kind": kind, "pos": p}
 		match kind:
+			"prop":
+				it.tex = props[rng.randi() % props.size()]
+				it.angle = rng.randf_range(-0.6, 0.6)
+				it.scale = rng.randf_range(0.19, 0.25)
 			"tuft":
 				# 6-9 tapered blades fanning up from one root, 10-14 px.
 				var blades := []
@@ -1839,6 +1904,11 @@ func _make_ground_detail(s: Side, taken: Array) -> Array:
 
 func _draw_ground_detail(d: Dictionary) -> void:
 	match d.kind:
+		"prop":
+			var t: Texture2D = tex.get(d.tex)
+			if t != null:
+				_spr(self, t, d.pos + Vector2(1.5, 2.5), d.angle, d.scale, Color(0, 0, 0, 0.22))
+				_spr(self, t, d.pos, d.angle, d.scale, Color(0.96, 0.96, 0.96))
 		"tuft":
 			# A faint soft shadow under the root, then each blade as a filled
 			# taper: #5E9A34 body (a few darker #4A7F2A) to a #A8D45A tip.
@@ -1849,9 +1919,9 @@ func _draw_ground_detail(d: Dictionary) -> void:
 				var root: Vector2 = b[0]
 				var tip: Vector2 = b[1]
 				var side: Vector2 = (tip - root).normalized().orthogonal() * (b[2] / 2.0)
-				var body := Color("4a7f2a") if b[3] else Color("5e9a34")
+				var body: Color = biome.tuft[0] if b[3] else biome.tuft[1]
 				draw_polygon(PackedVector2Array([root - side, root + side, tip]),
-					PackedColorArray([Color(body, 0.8), Color(body, 0.8), Color(Color("a8d45a"), 0.8)]))
+					PackedColorArray([Color(body, 0.8), Color(body, 0.8), Color(biome.tuft[2], 0.8)]))
 		"flowers":
 			for f in d.dots:
 				var c: Vector2 = f[0]
@@ -1932,7 +2002,7 @@ func _make_props(s: Side, rng: RandomNumberGenerator, taken: Array) -> Array:
 			0:
 				out.append({"kind": "prop", "pos": p, "tex": "bush", "angle": rng.randf_range(-0.5, 0.5),
 					"scale": rng.randf_range(0.14, 0.17) if sp[1] == "edge" else rng.randf_range(0.19, 0.23),
-					"color": DECOR_TINT.bush})
+					"color": decor_tint.get("bush", Color.WHITE)})
 			1:
 				for k in 2:
 					out.append({"kind": "prop", "pos": p + Vector2(k * 7.0 - 3.5, k * 3.0 - 1.5),
@@ -1940,7 +2010,7 @@ func _make_props(s: Side, rng: RandomNumberGenerator, taken: Array) -> Array:
 						"scale": rng.randf_range(0.13, 0.16) * (1.0 - k * 0.25), "color": Color(0.9, 0.9, 0.86)})
 			2:
 				out.append({"kind": "prop", "pos": p, "tex": "tree_small", "angle": rng.randf_range(-0.4, 0.4),
-					"scale": rng.randf_range(0.36, 0.42), "color": DECOR_TINT.tree_small})
+					"scale": rng.randf_range(0.36, 0.42), "color": decor_tint.get("tree_small", Color.WHITE)})
 	return out
 
 
@@ -2055,7 +2125,7 @@ const FRAME_R := {"tree_big": 64.0, "tree_round": 64.0, "tree_small": 31.0, "bus
 
 
 func _frame_item(rng: RandomNumberGenerator, kind: String, pos: Vector2, scale: float) -> Dictionary:
-	var tint: Color = DECOR_TINT.get(kind, Color(0.9, 0.9, 0.88))
+	var tint: Color = decor_tint.get(kind, Color(0.9, 0.9, 0.88) if biome_name == "meadow" else Color(0.95, 0.95, 0.95))
 	# Each half's greens lean toward its own grass.
 	if pos.y < Sim.WORLD.y / 2.0 and kind.begins_with("tree") or kind == "bush" and pos.y < 344.0:
 		tint = tint * Color(1.04, 1.0, 0.9)
@@ -2231,6 +2301,8 @@ func _make_path_fx(s: Side) -> Dictionary:
 
 ## Lily pads on the water and reed tufts on both banks. Visual only.
 func _make_river() -> Array:
+	if biome.water_mode != 0:
+		return []  # No lilies or reeds on ice or lava.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = sim.map_index * 41 + 9
 	var out := []
@@ -2275,7 +2347,7 @@ func _draw_river() -> void:
 	# Three sun glints riding the current (8px/s): a small four-point star
 	# that twinkles but never fully goes, so a still frame shows them too.
 	var span := Sim.WORLD.x + 80.0
-	for i in 3:
+	for i in (3 if biome.water_mode != 2 else 0):
 		var x := fmod(i * span / 3.0 + 170.0 + anim * 8.0, span) - 40.0
 		var p := Vector2(x, 344.0 + [-2.0, 2.5, 0.0][i])
 		var tw := 0.55 + 0.45 * sin(anim * 2.3 + i * 2.1)
@@ -2304,7 +2376,7 @@ func _draw_river() -> void:
 				for b in d.blades:
 					draw_line(b[0] + Vector2(1, 1), b[1] + Vector2(1, 1), Color(0, 0, 0, 0.12), 2.0, true)
 				for b in d.blades:
-					draw_line(b[0], b[1], Color("4f7a34"), 2.0, true)
+					draw_line(b[0], b[1], biome.tuft[0].darkened(0.1), 2.0, true)
 				# Two cattail heads.
 				for b in [d.blades[1], d.blades[-2]]:
 					var tip: Vector2 = b[1]
