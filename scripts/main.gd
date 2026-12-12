@@ -312,6 +312,8 @@ func _load_assets() -> void:
 	# making them here took most of the startup time (per-pixel GDScript is
 	# slow, more so on the web).
 	if bake_now or not _load_baked():
+		if not bake_now:
+			push_warning("assets/baked/ is missing or stale: run tests/bake_assets.gd (startup is slower without it)")
 		_derive_assets()
 	# Ground textures, repeating (the river and lawn sample them in the
 	# ground shader; the path draws world-anchored regions of the dirt).
@@ -343,10 +345,12 @@ var bake_now := false        ## Set by tests/bake_assets.gd: derive everything i
 ## Loads what _derive_assets makes, from assets/baked/. False if it's missing
 ## (then the game derives it at startup, slower).
 func _load_baked() -> bool:
+	# JSON files are imported as JSON resources: load() works in the editor
+	# and in exports (the raw file isn't in the pack).
 	var path := BAKED_DIR + "meta.json"
-	if not FileAccess.file_exists(path):
+	if not ResourceLoader.exists(path):
 		return false
-	var meta: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+	var meta: Dictionary = (load(path) as JSON).data
 	for key in BAKED_TEX:
 		if not ResourceLoader.exists(BAKED_DIR + key + ".png"):
 			return false

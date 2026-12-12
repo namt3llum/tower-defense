@@ -81,8 +81,8 @@ static func get_biome(name: String) -> Dictionary:
 				var p := DIR + "%s/ground_%s.jpg" % [name, key]
 				b[key] = p if ResourceLoader.exists(p) else DATA.meadow[key]
 	var mp := DIR + name + "/meta.json"
-	if FileAccess.file_exists(mp):
-		var meta: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(mp))
+	if ResourceLoader.exists(mp):
+		var meta: Dictionary = (load(mp) as JSON).data
 		if meta.has("ground_grass_mean") and b.decor != "":
 			var m: Array = meta.ground_grass_mean
 			var lum: float = m[0] * 0.299 + m[1] * 0.587 + m[2] * 0.114
