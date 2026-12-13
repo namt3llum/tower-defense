@@ -30,6 +30,7 @@ uniform float lawn_contrast = 0.42;
 uniform float lawn_flat = 0.3;
 uniform float lawn_sat = 0.78;
 uniform vec3 water_mean = vec3(0.256, 0.721, 0.787);
+uniform int water_mode = 0;               // 0 river, 1 frozen river (still ice), 2 lava (slow, glowing).
 
 varying vec2 wpos;
 
@@ -90,21 +91,46 @@ void fragment() {
 	if (d < bank_edge) {
 		col = bank * (0.9 + 0.2 * noise(p / 4.0));
 	}
+	if (water_mode == 2 && d < bank_edge + 10.0) {
+		// Heat glow on the banks beside the lava.
+		float heat = 1.0 - smoothstep(bank_edge - 3.0, bank_edge + 10.0, d);
+		col += vec3(0.55, 0.16, 0.02) * heat * (0.75 + 0.25 * sin(TIME * 1.3 + p.x * 0.02));
+	}
 	if (d < bank_edge - 3.0) {
-		// Painted water drifting downstream, a second layer slower and
-		// turned, plus the old ripples and glints for motion.
-		vec3 w1 = texture(water_tex, vec2(p.x / 150.0 - TIME * 0.035, p.y / 150.0)).rgb;
-		vec3 w2 = texture(water_tex, vec2(p.y / 110.0 + 0.3, p.x / 110.0 - TIME * 0.02)).rgb;
-		vec3 w = mix(w1, w2, 0.4) / water_mean * water;
-		float ripple = sin(p.x * 0.09 - TIME * 1.6 + sin(p.y * 0.9) * 2.0);
-		w += vec3(0.08, 0.10, 0.10) * smoothstep(0.85, 1.0, ripple) * (1.0 - d / bank_edge);
-		float glint = noise(vec2(p.x / 7.0 - TIME * 2.2, floor(p.y / 3.0) * 3.1));
-		w += vec3(0.14, 0.16, 0.16) * smoothstep(0.86, 0.95, glint) * (1.0 - d / bank_edge);
-		// Darker toward the banks: depth.
-		w *= mix(0.8, 1.0, smoothstep(0.0, 6.0, bank_edge - 3.0 - d));
-		// A lighter channel down the middle.
-		w += vec3(0.05, 0.07, 0.07) * (1.0 - smoothstep(0.0, 5.0, d));
-		col = w;
+		float edge_k = 1.0 - d / bank_edge;
+		if (water_mode == 1) {
+			// Frozen: the painted ice stands still, with slow glints.
+			vec3 w = texture(water_tex, p / 170.0).rgb / water_mean * water;
+			float glint = noise(vec2(p.x / 9.0 + floor(TIME * 0.7) * 13.1, p.y / 4.0));
+			w += vec3(0.25) * smoothstep(0.93, 0.98, glint);
+			w *= mix(0.86, 1.0, smoothstep(0.0, 5.0, bank_edge - 3.0 - d));
+			col = w;
+		} else if (water_mode == 2) {
+			// Lava: crust plates drift slowly, the glow pulses, hotter mid-stream.
+			vec3 w1 = texture(water_tex, vec2(p.x / 160.0 - TIME * 0.012, p.y / 160.0)).rgb;
+			vec3 w2 = texture(water_tex, vec2(p.y / 120.0 + 0.3, p.x / 120.0 - TIME * 0.008)).rgb;
+			vec3 w = mix(w1, w2, 0.35) / water_mean * water;
+			float pulse = 0.85 + 0.15 * sin(TIME * 2.0 + p.x * 0.05 + noise(p / 30.0) * 4.0);
+			w *= pulse;
+			w += vec3(0.35, 0.18, 0.02) * (1.0 - smoothstep(0.0, 6.0, d));
+			w *= mix(0.55, 1.0, smoothstep(0.0, 5.0, bank_edge - 3.0 - d));
+			col = w;
+		} else {
+			// Painted water drifting downstream, a second layer slower and
+			// turned, plus the old ripples and glints for motion.
+			vec3 w1 = texture(water_tex, vec2(p.x / 150.0 - TIME * 0.035, p.y / 150.0)).rgb;
+			vec3 w2 = texture(water_tex, vec2(p.y / 110.0 + 0.3, p.x / 110.0 - TIME * 0.02)).rgb;
+			vec3 w = mix(w1, w2, 0.4) / water_mean * water;
+			float ripple = sin(p.x * 0.09 - TIME * 1.6 + sin(p.y * 0.9) * 2.0);
+			w += vec3(0.08, 0.10, 0.10) * smoothstep(0.85, 1.0, ripple) * edge_k;
+			float glint = noise(vec2(p.x / 7.0 - TIME * 2.2, floor(p.y / 3.0) * 3.1));
+			w += vec3(0.14, 0.16, 0.16) * smoothstep(0.86, 0.95, glint) * edge_k;
+			// Darker toward the banks: depth.
+			w *= mix(0.8, 1.0, smoothstep(0.0, 6.0, bank_edge - 3.0 - d));
+			// A lighter channel down the middle.
+			w += vec3(0.05, 0.07, 0.07) * (1.0 - smoothstep(0.0, 5.0, d));
+			col = w;
+		}
 	}
 
 	// Fade beyond the world rect.

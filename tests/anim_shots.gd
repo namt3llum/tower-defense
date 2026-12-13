@@ -48,6 +48,8 @@ func _process(_delta: float) -> bool:
 		else:
 			_lineup()
 		main.sim.events.clear()
+		for e in main.sim.effects:
+			e._v = true  # Already played out: no particles for them.
 		main.paused = false
 		main._show_screen("")
 		start = frame + 3
