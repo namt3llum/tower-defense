@@ -12,6 +12,9 @@ const PLAYER_FIELD := Rect2(0, 348, 1280, 292)
 var sides: Array[Side] = []
 var time := 0.0
 var drop_timer := Balance.DROP_INTERVAL
+var wave_timer := Balance.WAVE_FIRST  ## Seconds to the next monster wave.
+var wave_index := 0                   ## Waves sent so far.
+var waves_enabled := true             ## Off in some tests.
 var winner := -1
 ## Short-lived visual events (shots, explosions) for the renderer.
 var effects: Array = []
@@ -171,6 +174,22 @@ func summon(side: Side, type: String) -> bool:
 	return true
 
 
+## The next wave of monsters, the same down both lanes.
+func _send_wave() -> void:
+	var hp_k := hp_multiplier() * Balance.wave_hp_k(wave_index)
+	for s in sides:
+		for g in Balance.wave(wave_index):
+			for i in g[1]:
+				s.wave_queue.append({"type": g[0], "hp": Balance.MONSTERS[g[0]].hp * hp_k})
+	events.append({"kind": "wave", "side": -1, "index": wave_index})
+	wave_index += 1
+
+
+## The monsters in the wave that comes next (for the HUD).
+func next_wave() -> Array:
+	return Balance.wave(wave_index)
+
+
 # --- Simulation ----------------------------------------------------------
 
 func step(delta: float) -> void:
@@ -187,6 +206,12 @@ func step(delta: float) -> void:
 			s.gold += s.income
 			s.gold_earned += s.income
 			events.append({"kind": "drop", "side": s.id, "amount": s.income})
+
+	if waves_enabled:
+		wave_timer -= delta
+		if wave_timer <= 0.0:
+			wave_timer += Balance.WAVE_INTERVAL
+			_send_wave()
 
 	for s in sides:
 		_move_troops(s, delta)
@@ -213,16 +238,19 @@ func _move_troops(side: Side, delta: float) -> void:
 		# Swarms come out in a tight bunch; everything else spaced out.
 		var next_same: bool = not side.queue.is_empty() and side.queue[0].type == q.type
 		side.spawn_timer = Balance.SPAWN_SPACING * (0.35 if q.type == "swarm" and next_same else 1.0)
-		side.troops.append({
-			"type": q.type, "hp": q.hp, "max_hp": q.hp,
-			"dist": 0.0, "pos": side.lane.position_at(0.0), "slow": 0.0, "slow_time": 0.0,
-			"flash": 0.0,
-		})
+		side.troops.append(_new_unit(side, q))
+	side.wave_timer -= delta
+	if side.wave_timer <= 0.0 and not side.wave_queue.is_empty():
+		var w: Dictionary = side.wave_queue.pop_front()
+		var bats: bool = w.type == "bat" and not side.wave_queue.is_empty() \
+			and side.wave_queue[0].type == "bat"
+		side.wave_timer = Balance.WAVE_SPACING * (0.4 if bats else 1.0)
+		side.troops.append(_new_unit(side, w))
 	_heal(side, delta)
 	var arrived := []
 	for t in side.troops:
 		t.flash -= delta
-		var speed: float = Balance.TROOPS[t.type].speed
+		var speed: float = Balance.unit(t.type).speed
 		if t.slow_time > 0.0:
 			t.slow_time -= delta
 			speed *= 1.0 - t.slow
@@ -233,10 +261,14 @@ func _move_troops(side: Side, delta: float) -> void:
 			t.pos = side.lane.position_at(t.dist)
 	for t in arrived:
 		side.troops.erase(t)
-		side.lives = maxi(0, side.lives - Balance.TROOPS[t.type].damage)
+		side.lives = maxi(0, side.lives - Balance.unit(t.type).damage)
+		if t.wild:
+			side.monsters_leaked += 1
 		side.leaked_by_type[t.type] = side.leaked_by_type.get(t.type, 0) + 1
 		events.append({"kind": "base_hit", "side": side.id})
 		effects.append({"kind": "hit_base", "pos": side.base_pos(), "ttl": 0.4, "max": 0.4})
+		effects.append({"kind": "breach", "pos": t.pos, "type": t.type, "side": side.id,
+			"vis": t.get("vis", {}), "ttl": 0.45, "max": 0.45})
 
 
 func _fire_towers(side: Side, delta: float) -> void:
@@ -266,6 +298,14 @@ func _fire_towers(side: Side, delta: float) -> void:
 				"tower": tower.type})
 
 
+func _new_unit(side: Side, q: Dictionary) -> Dictionary:
+	return {
+		"type": q.type, "hp": q.hp, "max_hp": q.hp, "wild": Balance.is_monster(q.type),
+		"dist": 0.0, "pos": side.lane.position_at(0.0), "slow": 0.0, "slow_time": 0.0,
+		"flash": 0.0,
+	}
+
+
 ## Medics heal the other troops near them, a little every step.
 func _heal(side: Side, delta: float) -> void:
 	for m in side.troops:
@@ -286,7 +326,7 @@ func _heal(side: Side, delta: float) -> void:
 
 
 func _hit(t: Dictionary, spec: Dictionary) -> void:
-	t.hp -= Balance.hit_damage(spec.damage, Balance.TROOPS[t.type].armor)
+	t.hp -= Balance.hit_damage(spec.damage, Balance.unit(t.type).armor)
 	t.flash = 0.1  # Renderer flashes the troop white briefly.
 	if spec.has("slow"):
 		t.slow = maxf(t.slow if t.slow_time > 0.0 else 0.0, spec.slow)
@@ -323,13 +363,16 @@ func _remove_dead(side: Side) -> void:
 		if t.hp > 0.0:
 			alive.append(t)
 		else:
-			var bounty: int = Balance.TROOPS[t.type].bounty
+			var bounty: int = Balance.unit(t.type).bounty
 			side.gold += bounty
 			side.gold_earned += bounty
 			side.kills += 1
+			if t.wild:
+				side.monster_kills += 1
 			events.append({"kind": "kill", "side": side.id})
-			effects.append({"kind": "death", "pos": t.pos, "ttl": 0.45, "max": 0.45,
-				"size": Balance.TROOPS[t.type].size})
+			effects.append({"kind": "death", "pos": t.pos, "ttl": 0.7, "max": 0.7,
+				"size": Balance.unit(t.type).size, "type": t.type, "side": side.id,
+				"vis": t.get("vis", {})})
 			effects.append({"kind": "bounty", "pos": t.pos, "amount": bounty,
 				"ttl": 0.8, "max": 0.8, "side": side.id})
 	side.troops = alive
