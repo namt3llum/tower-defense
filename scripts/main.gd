@@ -80,7 +80,7 @@ const TOWER_OUTLINE := Color("1b2230")
 ## is drawn bigger to keep its body past L1's, and L3 a touch over it;
 ## Sniper L1's wide banded dome a touch smaller, so L2's plates step up).
 const TURRET_ART := {
-	"gun": {"files": ["gun_1", "gun_2", "gun_3"], "steel": true, "accent": Color("8a96a3"), "reach": 31.0,
+	"gun": {"files": ["gun_1", "gun_2", "gun_3"], "steel": false, "accent": Color("8a96a3"), "reach": 31.0,
 		"badge": Color("3b4655")},
 	"cannon": {"files": ["cannon_1", "cannon_2", "cannon_3"], "steel": false, "accent": Color("b8742e"),
 		"reach": 29.0, "fit": [1.0, 1.08, 1.06]},
@@ -1374,55 +1374,39 @@ func _draw() -> void:
 	_draw_river()
 	vfx.draw_layer(self, Vfx.GROUND)
 	_draw_clouds()
+	# Everything standing on the field (trees and rocks, keeps, towers,
+	# ground troops) is drawn back to front by where it stands, so a tree
+	# in front of a tower hides its foot and a knight walks behind a keep.
+	# What lies on the ground (shadows, team rings, dust) goes first.
+	var stand := []
 	for s in sim.sides:
 		# A crown within 30px of a tower thins to 60%, so a tower built
-		# against a tree reads as standing beside it, not clipping into it.
-		var thin := {}
+		# against a tree still shows.
 		for d in s.decor:
 			var a := 1.0
 			if d.kind.begins_with("tree") or d.kind == "bush":
 				for t in s.towers:
 					var gap: float = d.pos.distance_to(t.pos) - DECOR_PX[d.kind] * 0.4 - TOWER_R
 					a = minf(a, lerpf(0.6, 1.0, clampf(gap / 30.0, 0.0, 1.0)))
-			thin[d] = a
 			var big: bool = d.kind.begins_with("tree")
-			_shadow(self, d.pos + (Vector2(6, 8) if big else Vector2(3, 5)),
-				DECOR_PX[d.kind] * 0.45, (0.3 if big else 0.28) * a)
-		for d in s.decor:
-			# Drawn by a size ladder (pebble < bush < rock < tower < tree);
-			# the blocking radius stays the Sim's.
-			var k: float = DECOR_PX[d.kind] / (FRAME_R[d.kind] * 2.0)
-			var tint: Color = decor_tint.get(d.kind, Color.WHITE)
-			tint.a = thin[d]
-			var w := _sway_of(d.kind, d.pos)
-			_spr(self, tex[d.kind], d.pos, sin(d.angle) * 0.25 + w.x, k * w.y, tint)
+			var dw: float = DECOR_PX[d.kind]
+			_ellipse(self, d.pos + Vector2(dw * 0.16, dw * 0.1), dw * (0.42 if big else 0.4),
+				Color(0, 0, 0, (0.3 if big else 0.26) * a))
+			stand.append([d.pos.y, "decor", d, a])
 	for s in sim.sides:
-		_draw_base(s)
-	# Towers back to front, so close neighbours overlap like real objects.
+		_draw_base(s, 1)
+		stand.append([s.base_pos().y, "base", s, null])
 	var towers := []
 	for s in sim.sides:
 		for t in s.towers:
 			towers.append([s, t])
-	towers.sort_custom(func(a, b): return a[1].pos.y < b[1].pos.y)
-	# All pads first, then all turrets back to front, so a long barrel
-	# swings over a close neighbour's pad but never under it; the level
-	# pips last, so no barrel hides them.
 	var fits := {}
 	var lay := _pad_layout()
 	for i in lay.size():
 		fits[_pad_towers[i]] = lay[i]
 	for pair in towers:
 		_draw_tower(pair[0], pair[1], 1, 1.0, fits[pair[1]])
-	for pair in towers:
-		# A pad moved or shrunk (by the road or a neighbour) carries its
-		# turret with it: on the pad's centre, at most the pad's scale, so
-		# it never overhangs.
-		var f: Dictionary = fits[pair[1]]
-		_draw_tower(pair[0], pair[1], 2, minf(_crowd_k(pair[1], towers), f.k), f)
-	for pair in towers:
-		if pair[1].level > 1:
-			var f: Dictionary = fits[pair[1]]
-			_rim_pips(f.c, pair[1].level, pair[1].aim, f.k, f.away)
+		stand.append([fits[pair[1]].c.y, "tower", pair, fits[pair[1]]])
 	# Footfall dust lies on the ground, under the units.
 	for e in fx:
 		if e.kind == "dust":
@@ -1430,16 +1414,37 @@ func _draw() -> void:
 			for i in 3:
 				var o: Vector2 = Vector2(cos(i * 2.1 + e.pos.x), sin(i * 2.1 + e.pos.y)) * e.r * 0.6 * (0.5 + dk)
 				draw_circle(e.pos + o, e.r * (0.5 + 0.8 * dk), Color(0.86, 0.78, 0.62, 0.32 * (1.0 - dk)))
-	# Ground troops, then the planes flying over them.
-	# Within a lane the troop furthest along is drawn last, so a column
-	# reads front to back like a marching line.
-	for flying in [false, true]:
-		for s in sim.sides:
-			var group: Array = s.troops.filter(func(t): return (t.type in FLYERS) == flying)
-			group.sort_custom(func(a, b): return a.dist < b.dist)
-			for t in group:
-				if not hidden.has(t):
-					_draw_troop(s, t)
+	for s in sim.sides:
+		for t in s.troops:
+			if not hidden.has(t) and not t.type in FLYERS:
+				# Within a lane the troop furthest along wins a tie, so a
+				# column reads front to back like a marching line.
+				stand.append([t.vis.get("gpos", t.pos).y + t.dist * 1e-5, "troop", s, t])
+	stand.sort_custom(func(a, b): return a[0] < b[0])
+	for it in stand:
+		match it[1]:
+			"decor":
+				var d: Dictionary = it[2]
+				var tint: Color = decor_tint.get(d.kind, Color.WHITE)
+				tint.a = it[3]
+				var k: float = DECOR_PX[d.kind] / (FRAME_R[d.kind] * 2.0) * ISO_DECOR
+				var w := _sway_of(d.kind, d.pos)
+				_stand(self, tex[d.kind], d.pos + Vector2(0, DECOR_PX[d.kind] * 0.2), k * w.y, tint,
+					1.0 if sin(d.angle * 7.0) >= 0.0 else -1.0, w.x * 0.5)
+			"base":
+				_draw_base(it[2], 2)
+			"tower":
+				var pair: Array = it[2]
+				var f: Dictionary = it[3]
+				_draw_tower(pair[0], pair[1], 2, minf(_crowd_k(pair[1], towers), f.k), f)
+			"troop":
+				_draw_troop(it[2], it[3])
+	# The planes and bats fly over everything.
+	for s in sim.sides:
+		var group: Array = s.troops.filter(func(t): return t.type in FLYERS and not hidden.has(t))
+		group.sort_custom(func(a, b): return a.dist < b.dist)
+		for t in group:
+			_draw_troop(s, t)
 	_draw_swarm_vs()
 	_draw_effects()
 	vfx.draw_layer(self, Vfx.OVER)
@@ -1753,7 +1758,7 @@ func _pad_layout() -> Array:
 func _drawn_at(p: Vector2) -> Vector2:
 	for i in _pad_towers.size():
 		if _pad_towers[i].pos == p and i < _pad_fits.size():
-			return _pad_fits[i].c
+			return _tower_tip(_pad_towers[i], _pad_fits[i].c, _pad_fits[i].k)
 	return p
 
 
@@ -1922,8 +1927,10 @@ func _draw_ground_detail(d: Dictionary) -> void:
 		"prop":
 			var t: Texture2D = tex.get(d.tex)
 			if t != null:
-				_spr(self, t, d.pos + Vector2(1.5, 2.5), d.angle, d.scale, Color(0, 0, 0, 0.22))
-				_spr(self, t, d.pos, d.angle, d.scale, Color(0.96, 0.96, 0.96))
+				var pw: float = t.get_width() * d.scale
+				_ellipse(self, d.pos + Vector2(pw * 0.12, pw * 0.08), pw * 0.32, Color(0, 0, 0, 0.2))
+				_stand(self, t, d.pos + Vector2(0, pw * 0.22), d.scale, Color(0.96, 0.96, 0.96),
+					1.0 if d.angle >= 0.0 else -1.0)
 		"tuft":
 			# A faint soft shadow under the root, then each blade as a filled
 			# taper: #5E9A34 body (a few darker #4A7F2A) to a #A8D45A tip.
@@ -1948,8 +1955,10 @@ func _draw_ground_detail(d: Dictionary) -> void:
 				draw_circle(c, r * 0.36, Color(Color("e8a93a"), 0.9), true, -1.0, true)
 		"stones":
 			for st in d.stones:
-				_spr(self, tex[st[3]], st[0] + Vector2(0.5, 0.8), st[2], st[1], Color(0, 0, 0, 0.12))
-				_spr(self, tex[st[3]], st[0], st[2], st[1], Color(0.86, 0.86, 0.8, 0.7))
+				var sw: float = tex[st[3]].get_width() * st[1]
+				_ellipse(self, st[0] + Vector2(sw * 0.1, sw * 0.1), sw * 0.3, Color(0, 0, 0, 0.12))
+				_stand(self, tex[st[3]], st[0] + Vector2(0, sw * 0.2), st[1], Color(0.86, 0.86, 0.8, 0.85),
+					1.0 if st[2] >= 0.0 else -1.0)
 
 
 ## Small painted props (a low bush, a pair of pebbles, a sapling) so the
@@ -2075,11 +2084,14 @@ func _draw_frame() -> void:
 			var x0: float = 0.0 if d.pos.x < Sim.WORLD.x / 2.0 else Sim.WORLD.x - 12.0
 			draw_rect(Rect2(x0, d.pos.y - 7.0, 12.0, 14.0), biome.get("hedge_bed", Color("2f5a23")))
 	for d in shown:
-		_shadow(self, d.pos + Vector2(4, 6) * minf(d.r / 20.0, 1.5), d.r * 0.9,
-			0.08 if d.hedge else (0.3 if d.kind.begins_with("tree") else 0.22))
+		_ellipse(self, d.pos + Vector2(d.r * 0.35, d.r * 0.25), d.r * 0.85,
+			Color(0, 0, 0, 0.08 if d.hedge else (0.28 if d.kind.begins_with("tree") else 0.2)))
+	# Standing up (2.5D), back to front.
+	shown.sort_custom(func(a, b): return a.pos.y < b.pos.y)
 	for d in shown:
 		var w := _sway_of(d.kind, d.pos)
-		_spr(self, tex[d.kind], d.pos, d.angle + w.x, d.scale * w.y, d.tint)
+		_stand(self, tex[d.kind], d.pos + Vector2(0, d.r * 0.45), d.scale * w.y * ISO_DECOR, d.tint,
+			1.0 if d.angle >= 0.0 else -1.0, w.x * 0.5)
 
 
 ## Framing decor stays out from under the HUD: out of the top 70 UI px
@@ -2488,20 +2500,24 @@ func _draw_spawn(s: Side) -> void:
 ## ground pad ringed by its HP: the ring empties as lives go and turns red
 ## when low. The lives number sits on a pill at the keep's foot (drawn
 ## later, over the troops; see _draw_lives).
-func _draw_base(s: Side) -> void:
+## A base: `part` 1 is its ground (shadow, dark plinth and the lives ring
+## that empties as it is hit), 2 the keep standing on it.
+func _draw_base(s: Side, part := 0) -> void:
 	var b := s.base_pos()
 	var team := Gfx.YOU if s == me else Gfx.FOE
-	_shadow(self, b + Vector2(4, 8), 36.0, 0.3)
-	draw_circle(b, 36.0, Color(Gfx.INK, 0.85))
-	draw_arc(b, 33.0, 0, TAU, 48, Color(0, 0, 0, 0.45), 5.0, true)
-	var frac := clampf(float(s.lives) / Balance.START_LIVES, 0.0, 1.0)
-	var ring := team.lightened(0.15) if frac > 0.3 else Gfx.BAD
-	draw_arc(b, 33.0, -PI / 2.0, -PI / 2.0 + TAU * frac, 48, ring, 5.0, true)
-	draw_circle(b, 30.0, Color(team.darkened(0.55), 0.9))
-	var keep: Texture2D = tex["hq_you" if s == me else "hq_foe"]
-	var bob := 1.0 + 0.012 * sin(anim * 1.7 + b.x)
-	# About 90px across: the keep out-ranks every tower.
-	_spr(self, keep, b + Vector2(0, -8), 0.0, 1.06 / PAINT_PX * bob)
+	if part != 2:
+		_ellipse(self, b + Vector2(12, 7), 52.0, Color(0, 0, 0, 0.3))
+		_ellipse(self, b, 46.0, Color(Gfx.INK, 0.8))
+		_ellipse_ring(self, b, 43.0, Color(0, 0, 0, 0.45), 5.0)
+		var frac := clampf(float(s.lives) / Balance.START_LIVES, 0.0, 1.0)
+		var ring := team.lightened(0.15) if frac > 0.3 else Gfx.BAD
+		_ellipse_ring(self, b, 43.0, ring, 5.0, -PI / 2.0, -PI / 2.0 + TAU * frac)
+		_ellipse(self, b, 39.0, Color(team.darkened(0.55), 0.9))
+	if part != 1:
+		var keep: Texture2D = tex["hq_you" if s == me else "hq_foe"]
+		var bob := 1.0 + 0.008 * sin(anim * 1.7 + b.x)
+		# About 120px across: the keep out-ranks every tower.
+		_stand(self, keep, b + Vector2(0, 30), 1.0 / PAINT_PX, Color.WHITE, 1.0, 0.0, bob)
 
 
 ## Lives on a dark pill with a team rim under the keep.
@@ -2518,21 +2534,6 @@ func _draw_lives(s: Side) -> void:
 		Color.WHITE, Gfx.title_font, HORIZONTAL_ALIGNMENT_CENTER, 0)
 
 
-## Level pips set into the bottom of the tower's own level rim, along its
-## curve, so at the closest spacing they stay on this tower and never sit
-## on the rim of the tower below.
-## Level pips set into the rim along its bottom curve; while the barrel
-## points down (60-120 degrees) they move to the top curve, off the barrel.
-func _rim_pips(c: Vector2, level: int, aim: Vector2, k := 1.0, away := Vector2.ZERO) -> void:
-	var down := aim.angle() > deg_to_rad(60.0) and aim.angle() < deg_to_rad(120.0)
-	# Beside a road: on the side of the rim away from it.
-	var mid := away.angle() if away != Vector2.ZERO else (-PI / 2.0 if down else PI / 2.0)
-	var step := 0.47 / maxf(k, 0.6)
-	for i in Balance.MAX_LEVEL:
-		var a := mid + (i - 1.0) * step * (1.0 if down and away == Vector2.ZERO else -1.0)
-		var p := c + Vector2(cos(a), sin(a)) * (RIM_BAND + 0.2) * k
-		draw_circle(p, 4.3, Gfx.INK)
-		draw_circle(p, 2.9, Gfx.GOLD if i < level else Color(1, 1, 1, 0.22))
 
 
 ## Turret scale for a tower with a close neighbour: at the closest legal
@@ -2572,11 +2573,13 @@ func _draw_tower(s: Side, t: Dictionary, part: int, tk := 1.0, fit := {}) -> voi
 			draw_circle(fit.c, PAD_EDGE * fit.k + 1.6, Color(Color("2a1a10"), 0.6), true, -1.0, true)
 		pad_room = fit.room
 		_tower_art(self, fit.c, t.type, fit.k, s == me, vang,
-			recoil, 1.0, t == selected_tower, 1.0, false, t.level, false, part, tk)
+			recoil, 1.0, t == selected_tower, 1.0, false, t.level, false, part, tk, t.get("face", 1.0))
 		pad_room = INF
 		return
 	_tower_art(self, fit.get("c", t.pos), t.type, pop, s == me, vang,
-		recoil, 1.0, t == selected_tower, 1.0, false, t.level, false, part, tk)
+		recoil, 1.0, t == selected_tower, 1.0, false, t.level, false, part, tk, t.get("face", 1.0))
+	if part == 2 and t.level > 1:
+		_iso_pips(fit.get("c", t.pos), t.level, fit.get("k", 1.0) * pop)
 	if part == 2:
 		_tower_charge(s, t, fit.get("c", t.pos), vang, spec, pop * tk)
 
@@ -2599,9 +2602,7 @@ func _tower_charge(s: Side, t: Dictionary, c: Vector2, ang: float, spec: Diction
 	var tgt = t.get("vt", null)
 	if tgt == null or not s.troops.has(tgt):
 		return
-	var key := "%s_%d" % [t.type, clampi(t.level, 1, 3)]
-	var dir := Vector2.UP.rotated(ang)
-	var tip: Vector2 = c + dir * muzzle[key] * LEVEL_STEP[clampi(t.level, 1, 3) - 1] * k
+	var tip := _tower_tip(t, c, k)
 	match t.type:
 		"frost":
 			var ch := 1.0 - clampf(t.cooldown / spec.cooldown, 0.0, 1.0)
@@ -2653,6 +2654,11 @@ func _animate_towers(delta: float) -> void:
 				t.va = t.aim.angle() + PI / 2.0
 				_on_tower_fired(s, t)
 			t.vcd = t.cooldown
+			# 2.5D towers can't spin: they face left or right, toward the
+			# side their target is on, turning over a fifth of a second.
+			if tgt != null and absf(tgt.pos.x - t.pos.x) > 8.0:
+				t.face_to = signf(tgt.pos.x - t.pos.x)
+			t.face = move_toward(t.get("face", t.get("face_to", 1.0)), t.get("face_to", 1.0), delta * 10.0)
 
 
 func _on_tower_fired(s: Side, t: Dictionary) -> void:
@@ -2661,12 +2667,12 @@ func _on_tower_fired(s: Side, t: Dictionary) -> void:
 	var lv := clampi(t.level, 1, 3)
 	var key := "%s_%d" % [t.type, lv]
 	var dir := Vector2.UP.rotated(t.va)
-	var tip: Vector2 = c + dir * muzzle[key] * LEVEL_STEP[lv - 1]
+	var tip := _tower_tip(t, c, fit.get("k", 1.0))
 	vfx.muzzle(t.type, tip, dir, lv)
 	match t.type:
 		"gun":
 			t.barrel = 1 - t.get("barrel", 0)
-			fx.append({"kind": "shell", "pos": c + dir.orthogonal() * 6.0,
+			fx.append({"kind": "shell", "pos": tip + dir.orthogonal() * 4.0,
 				"vel": dir.orthogonal() * randf_range(26, 40) - dir * 6.0, "t": 0.0, "life": 0.35})
 		"frost":
 			for i in 4:
@@ -2674,124 +2680,17 @@ func _on_tower_fired(s: Side, t: Dictionary) -> void:
 					"t": 0.0, "life": 0.35, "r": 1.8, "col": Color(0.85, 0.98, 1.0)})
 
 
-## A tower as drawn on the field, on buttons and in the upgrade panel:
-## soft drop shadow, a soft team glow, a dark outline, the level rim
-## (LEVEL_RIM), the sloped skirt and raised face of the stone pad, and the
-## type's painted turret for its level, turned to `angle`. On a Build card (`card`) there is no pad: the
-## bare turret on the card's badge. `part`: 0 all, 1 pad only, 2 turret
-## only (scaled by `tscale`).
+## A tower as drawn on the field, on buttons and in the upgrade panel: the
+## 3/4-view render for its type and level (see _tower_iso), facing `face`.
+## `angle` (the aim) is kept for callers; a 2.5D tower doesn't spin.
 func _tower_art(ci: CanvasItem, c: Vector2, type: String, k: float, ours: bool,
 		angle := 0.0, recoil := 0.0, alpha := 1.0, glow := false, dim := 1.0,
-		grey := false, level := 1, card := false, part := 0, tscale := 1.0) -> void:
-	var g := "_grey" if grey else ""
+		grey := false, level := 1, card := false, part := 0, tscale := 1.0, face := 1.0) -> void:
 	var lv := clampi(level, 1, 3)
-	var key := "%s_%d" % [type, lv]
-	var turret: Texture2D = tex[key + g] if grey and lv <= 1 else tex[key]
-	var team := DISC_YOU if ours else DISC_FOE
-	var rim: Color = TURRET_ART[type].accent if card else LEVEL_RIM[lv - 1]
-	if grey:
-		team = team.lerp(Color(team.get_luminance(), team.get_luminance(), team.get_luminance()), 0.5)
-		rim = rim.lerp(Color(rim.get_luminance(), rim.get_luminance(), rim.get_luminance()), 0.5)
-	var mod := Color(dim, dim, dim, alpha)
-	if part == 2:
-		_turret_art(ci, c, type, k * tscale, angle, recoil, alpha, mod, turret, key, lv)
-		return
-	# Beside the road (pad_room, see _pad_fit) the shadow and the faint
-	# glow stay inside the gap, so nothing of the pad reaches the road.
-	var room := pad_room if ci == self else INF
-	if alpha >= 1.0:
-		for sh in [[Vector2(1.5, 4.0), 1.0, 0.26], [Vector2(2.0, 6.0), 2.0, 0.1]]:
-			var o: Vector2 = sh[0] * k
-			var r := minf((RIM_OUT + sh[1]) * k, room - o.length())
-			if r > RIM_OUT * k * 0.8:
-				ci.draw_circle(c + o, r, Color(0, 0, 0, sh[2]), true, -1.0, true)
-	if glow:
-		ci.draw_circle(c, minf((RIM_OUT + 5.0) * k, room), Color(Gfx.GOLD, 0.95), true, -1.0, true)
-	elif not card:
-		# Team glow: soft bands fading out past the outline, then the solid
-		# team ring with a thin dark edge, so two close pads never fuse.
-		ci.draw_circle(c, minf((RIM_OUT + 6.5) * k, room), Color(team, 0.14 * alpha), true, -1.0, true)
-		ci.draw_circle(c, minf((RIM_OUT + 5.0) * k, room), Color(team, 0.3 * alpha), true, -1.0, true)
-		if ci == self:
-			ci.draw_circle(c, (RIM_OUT + 3.8) * k + 0.8, Color(TOWER_OUTLINE, 0.7 * alpha), true, -1.0, true)
-		ci.draw_circle(c, (RIM_OUT + 3.8) * k, Color(team.lightened(0.12), 0.95 * alpha), true, -1.0, true)
-	if card:
-		# Build card: the bare turret on its type badge (drawn by the card),
-		# its whole silhouette (mount back to barrel tip) centred and fitted
-		# to the badge, so the barrel just touches the rim.
-		var ct: Texture2D = tex["%s_1%s" % [type, g]]
-		var tip: float = muzzle[type + "_1"]
-		var back: float = mount_r[type + "_1"] + 1.0
-		var fk := k * CARD_TURRET / (tip + back)
-		var cc := c + Vector2(0, (tip - back) / 2.0 * fk).rotated(angle)
-		_spr(ci, ct, cc + Vector2(1.0, 2.0) * k, angle, turret_k[type + "_1"] * fk / PAINT_PX,
-			Color(0, 0, 0, 0.3 * alpha))
-		_spr(ci, ct, cc, angle, turret_k[type + "_1"] * fk / PAINT_PX, mod)
-		return
-	var painted: Texture2D = tex.get("tower_base_l%d" % lv)
-	if painted != null:
-		# The painted platform for this level (wooden palisade, stone
-		# battlements, gilded marble), a dark outline and the level's rim
-		# color as a thin band round it.
-		ci.draw_circle(c, (RIM_OUT + 1.5) * k, Color(TOWER_OUTLINE * mod, alpha), true, -1.0, true)
-		ci.draw_circle(c, (RIM_OUT + 0.4) * k, Color(rim * mod, alpha), true, -1.0, true)
-		var pm := mod
-		if grey:
-			pm = Color(mod.r * 0.8, mod.g * 0.8, mod.b * 0.8, mod.a)
-		_spr(ci, painted, c, 0.0, k * (RIM_OUT - 0.6) * 2.0 / painted.get_width(), Color(pm, alpha))
-	else:
-		ci.draw_circle(c, (RIM_OUT + 1.5) * k, Color(TOWER_OUTLINE * mod, alpha), true, -1.0, true)
-		ci.draw_circle(c, RIM_OUT * k, Color(rim * mod, alpha), true, -1.0, true)
-		# A thin dark line between the rim and the pad's skirt.
-		ci.draw_circle(c, (RIM_BAND + 0.6) * k, Color(TOWER_OUTLINE * mod, alpha * 0.8), true, -1.0, true)
-		# The skirt slopes down from the face: lit up-left, shaded down-right.
-		var skirt := PAD_SKIRT
-		if grey:
-			skirt = skirt.lerp(Color(skirt.get_luminance(), skirt.get_luminance(), skirt.get_luminance()), 0.5)
-		ci.draw_circle(c, RIM_BAND * k, Color(skirt * mod, alpha), true, -1.0, true)
-		ci.draw_circle(c + Vector2(-1.3, -1.3) * k, (RIM_IN + 1.6) * k, Color(skirt.lightened(0.24) * mod, alpha),
-			true, -1.0, true)
-		ci.draw_circle(c + Vector2(1.2, 1.7) * k, (RIM_IN + 1.6) * k, Color(skirt.darkened(0.42) * mod, alpha),
-			true, -1.0, true)
-		# The raised face: the painted stone, toned to PAD_FACE, with a thin
-		# lit edge up-left.
-		var base: Texture2D = tex["tower_base" + g]
-		ci.draw_circle(c, (RIM_IN + 0.4) * k, Color(TOWER_OUTLINE * mod, alpha * 0.5), true, -1.0, true)
-		_spr(ci, base, c, 0.0, k * RIM_IN * 2.0 / base.get_width(), Color(pad_tint * mod, alpha))
-		ci.draw_arc(c, (RIM_IN - 0.7) * k, PI * 0.9, PI * 1.6, 16, Color(1, 1, 1, 0.18 * alpha), 1.3 * k, true)
-	if part == 0:
-		_turret_art(ci, c, type, k, angle, recoil, alpha, mod, turret, key, lv)
+	_tower_iso(ci, c, type, k, ours, recoil, alpha, glow, dim, grey, lv, card, part, tscale, face)
 
 
-## The turret of a tower (see _tower_art), at scale `k`: its contact
-## shadow on the pad, the turret kicked back by `recoil`, and the muzzle
-## flash right after a shot. (The level shows in the rim, the pips and
-## the art itself: no cap marker on top of the turret.)
-func _turret_art(ci: CanvasItem, c: Vector2, type: String, k: float, angle: float, recoil: float,
-		alpha: float, mod: Color, turret: Texture2D, key: String, lv: int) -> void:
-	var dir := Vector2.UP.rotated(angle)
-	var tk: float = turret_k[key] * LEVEL_STEP[lv - 1] * k / PAINT_PX
-	# The turret's own contact shadow on the pad.
-	_spr(ci, turret, c + Vector2(1.0, 2.0) * k, angle, tk, Color(0, 0, 0, 0.3 * alpha))
-	var at := c - dir * recoil * 2.5 * k
-	_spr(ci, turret, at, angle, (1.0 - recoil * 0.04) * tk, mod)
-	if glow_tips.has(key) and ci == self:
-		# Sniper L3: an amber glow at each rail tip, a #FFD27A halo (7 px,
-		# 45%) round a 3 px pale core, pulsing +-15% every 1.2 s.
-		var pulse := 1.0 + 0.15 * sin(anim * TAU / 1.2)
-		for tp in glow_tips[key]:
-			var g: Vector2 = at + (tp as Vector2).rotated(angle) * LEVEL_STEP[lv - 1] * k
-			ci.draw_circle(g, 7.0 * k, Color(1.0, 0.82, 0.48, 0.2 * alpha * pulse), true, -1.0, true)
-			ci.draw_circle(g, 5.0 * k, Color(1.0, 0.82, 0.48, 0.45 * alpha * pulse), true, -1.0, true)
-			ci.draw_circle(g, 3.0 * k, Color(1.0, 0.9, 0.62, 0.9 * alpha), true, -1.0, true)
-			ci.draw_circle(g, 1.6 * k, Color(1.0, 0.97, 0.88, alpha), true, -1.0, true)
-	if recoil > 0.55 and ci == self:
-		# 40ms muzzle flash.
-		var tip: Vector2 = c + dir * muzzle[key] * LEVEL_STEP[lv - 1] * k
-		var f := (recoil - 0.55) / 0.45
-		var col := Color(0.75, 0.95, 1.0) if type == "frost" else Color(1.0, 0.82, 0.45)
-		ci.draw_circle(tip, (3.0 + 4.0 * f) * k, Color(col, 0.55 * f))
-		ci.draw_circle(tip, (1.5 + 2.0 * f) * k, Color(1, 1, 0.92, f))
+
 
 
 ## The topmost solid pixel in the left and in the right half of a turret
@@ -2945,264 +2844,27 @@ func _ua(type: String) -> Dictionary:
 	return TROOP_ART[type] if TROOP_ART.has(type) else MONSTER_ART[type]
 
 
+## A troop or monster (see _unit_iso). Without a `face`, it faces the way
+## `angle` points: right, or left when that points left.
 func _troop_art(ci: CanvasItem, pos: Vector2, type: String, ours: bool, angle: float,
-		k := 1.0, mod := Color.WHITE, alpha := 1.0, moving := false, card := false, gait := 0.0) -> void:
-	if MONSTER_ART.has(type):
-		_monster_art(ci, pos, type, angle, k, mod, alpha, moving, gait)
-		return
-	var art: Dictionary = TROOP_ART[type]
-	var r: float = art.disc * k
-	var t: Texture2D = tex["troop_%s_%s" % [type, "you" if ours else "foe"]]
-	var sc: float = art.size * k / PAINT_PX
-	var heading := Vector2.RIGHT.rotated(angle)
-	var team := DISC_YOU if ours else DISC_FOE
-	var turn := 0.0
-	var sx := 1.0
-	var sy := 1.0
-	var off := Vector2.ZERO
-	var half := t.get_width() / PAINT_PX / 2.0 * k
-	if not moving and not card:
-		gait = anim * 2.0  # Idle: a slow breath.
-	if moving or not card:
-		match type:
-			"runner", "knight", "medic":
-				# Walk cycle: shoulders swing against the stride, the body
-				# bobs twice a cycle (each footfall) and leans into the walk.
-				turn = sin(gait) * (0.11 if type == "runner" else 0.08)
-				var bob := absf(sin(gait))
-				sx = 1.0 + 0.045 * bob
-				sy = 1.0 - 0.02 * bob
-				off = heading * (1.5 * k if type == "runner" else 0.8 * k)
-				if not moving:
-					turn *= 0.15
-					sx = 1.0 + 0.012 * sin(gait)
-					sy = sx
-					off = Vector2.ZERO
-			"brute":
-				# Treads: an engine shiver and a slow rock on the suspension.
-				turn = sin(anim * 23.0) * 0.012 + sin(gait * 0.5) * 0.02
-				off = heading.orthogonal() * sin(anim * 31.0) * 0.35 * k
-			"swarm":
-				# Banking: the wings foreshorten as the plane rolls.
-				sy = 0.86 + 0.14 * cos(anim * 2.2 + gait)
-	if type == "swarm" and not card:
-		sc *= SWARM_K
-		if moving:
-			var tail := pos - heading * 9.0 * k
-			ci.draw_line(tail, tail - heading * 8.0 * k, Color(1, 1, 1, 0.3 * alpha), 2.5 * k, true)
-		# Its ground shadow, soft (a wide faint copy under a tighter one),
-		# then a thin dark outline, so a crimson plane holds on the orange path.
-		var sp := pos + Vector2(4, 8) * k
-		_spr_xy(ci, t, sp, angle + turn, sc * sx * 1.12, sc * sy * 1.12, Color(0, 0, 0, 0.14 * alpha))
-		_spr_xy(ci, t, sp, angle + turn, sc * sx, sc * sy, Color(0, 0, 0, 0.3 * alpha))
-		_unit_outline(ci, t, pos, angle + turn, sc * sx, sc * sy, alpha, 1.1)
-		_spr_xy(ci, t, pos, angle + turn, sc * sx, sc * sy, Color(mod, mod.a * alpha))
-		# Propeller: a spinning blade over a faint blur disc at the nose.
-		var nose := pos + heading * half * SWARM_K * 0.95
-		ci.draw_circle(nose, 4.2 * k, Color(1, 1, 1, 0.22 * alpha))
-		var blade := heading.orthogonal().rotated(anim * 40.0) * Vector2(1.0, 1.0)
-		var bl := Vector2(blade.x * 0.35, blade.y) if absf(heading.x) > 0.5 else Vector2(blade.x, blade.y * 0.35)
-		ci.draw_line(nose - bl * 4.5 * k, nose + bl * 4.5 * k, Color(0.12, 0.12, 0.14, 0.7 * alpha), 1.4 * k, true)
-		return
-	if card:
-		# Send card: the unit on a soft team-colored disc.
-		ci.draw_circle(pos + Vector2(0, 1.5) * k, r * 1.08, Color(0, 0, 0, 0.2 * alpha))
-		ci.draw_circle(pos, r * 1.05, Color(Color("dfeafb"), alpha))
-		ci.draw_arc(pos, r * 1.05 - 1.2 * k, 0, TAU, 32, Color(team, alpha), 2.4 * k, true)
-		sc *= 1.05 if type != "swarm" else 1.15
-	else:
-		ci.draw_set_transform(pos + Vector2(2.0, 4.5) * k, 0.0, Vector2(1.0, 0.7))
-		ci.draw_circle(Vector2.ZERO, r * 0.95, Color(0, 0, 0, 0.26 * alpha))
-		ci.draw_set_transform(Vector2.ZERO)
-		# Team ring on the ground: a faint fill and a crisp ring, outlined
-		# dark outside (#1B2230) with a faint light line inside, so it holds
-		# on lawn and on the orange path alike. Only summoned troops stand
-		# on one: monsters never do.
-		var rc := r - 1.2 * k
-		ci.draw_circle(pos, r, Color(team, 0.2 * alpha))
-		ci.draw_arc(pos, rc, 0, TAU, 32, Color(DISC_EDGE, 0.5 * alpha), 4.5 * k, true)
-		ci.draw_arc(pos, rc + 2.0 * k, 0, TAU, 32, Color(TOWER_OUTLINE, 0.95 * alpha), 1.5 * k, true)
-		ci.draw_arc(pos, rc, 0, TAU, 32, Color(team.lightened(0.08) if ours else team, alpha), 2.6 * k, true)
-		ci.draw_arc(pos, rc - 1.5 * k, 0, TAU, 32, Color(1, 1, 1, 0.4 * alpha), 1.0 * k, true)
-		if type == "runner" and moving:
-			# Speed streaks trailing behind.
-			var side := heading.orthogonal()
-			for o in [-5.0, 0.0, 5.0]:
-				var a: Vector2 = pos - heading * (r + 2.0) + side * o * k
-				ci.draw_line(a, a - heading * (8.0 - absf(o) * 0.6) * k, Color(1, 1, 1, 0.6 * alpha), 2.0 * k, true)
-		if type in ["runner", "knight", "medic"]:
-			_feet(ci, pos + off, heading, gait if moving else 0.0, half, alpha,
-				Color("4a3626"), 0.13 if type != "knight" else 0.15, moving)
-		elif type == "brute":
-			_treads(ci, pos + off, heading, gait, half, alpha, k)
-		# The figure's own contact shadow.
-		_spr_xy(ci, t, pos + off + Vector2(1.0, 2.0) * k, angle + turn, sc * sx, sc * sy, Color(0, 0, 0, 0.3 * alpha))
-		_spr_xy(ci, t, pos + off + Vector2(1.5, 3.0) * k, angle + turn, sc * sx * 1.06, sc * sy * 1.06,
-			Color(0, 0, 0, 0.12 * alpha))
-		_unit_outline(ci, t, pos + off, angle + turn, sc * sx, sc * sy, alpha)
-	_spr_xy(ci, t, pos + off, angle + turn, sc * sx, sc * sy, Color(mod, mod.a * alpha))
-	if not card and ci == self:
-		_pennant(pos + off, heading, half, team, alpha, gait, k)
+		k := 1.0, mod := Color.WHITE, alpha := 1.0, moving := false, card := false, gait := 0.0,
+		face := 0.0) -> void:
+	if face == 0.0:
+		face = -1.0 if cos(angle) < -0.2 else 1.0
+	_unit_iso(ci, pos, type, ours, face, k, mod, alpha, moving, card, gait)
 
 
-## Two boots under a walking figure, stepping in turn: each swings from
-## behind the body to in front of it and is lifted (smaller, lighter
-## shadow) on the way forward, so a top-down figure reads as walking.
-func _feet(ci: CanvasItem, pos: Vector2, heading: Vector2, gait: float, half: float, alpha: float,
-		col: Color, size: float, moving: bool) -> void:
-	var side := heading.orthogonal()
-	for f in [-1.0, 1.0]:
-		var g := gait + (PI if f > 0.0 else 0.0)
-		var swing := sin(g) if moving else 0.0
-		var lift := maxf(0.0, cos(g)) if moving else 0.0
-		var p: Vector2 = pos + side * f * half * 0.32 + heading * swing * half * 0.72
-		var fr := half * size * (1.0 - 0.18 * lift)
-		ci.draw_set_transform(p + Vector2(0.6, 1.2), heading.angle(), Vector2(1.35, 0.85))
-		ci.draw_circle(Vector2.ZERO, fr, Color(0, 0, 0, 0.25 * alpha * (1.0 - lift * 0.6)))
-		ci.draw_set_transform(p, heading.angle(), Vector2(1.35, 0.85))
-		ci.draw_circle(Vector2.ZERO, fr + 0.7, Color(Color("120c08"), 0.8 * alpha))
-		ci.draw_circle(Vector2.ZERO, fr, Color(col.lightened(0.12 * lift), alpha))
-		ci.draw_set_transform(Vector2.ZERO)
 
 
-## Tank treads under the Brute: two dark bands either side with cleats
-## that roll backwards at the ground speed.
-func _treads(ci: CanvasItem, pos: Vector2, heading: Vector2, gait: float, half: float,
-		alpha: float, k: float) -> void:
-	var side := heading.orthogonal()
-	var len := half * 1.7
-	for f in [-1.0, 1.0]:
-		var c: Vector2 = pos + side * f * half * 0.62
-		ci.draw_line(c - heading * len / 2.0, c + heading * len / 2.0, Color(0.07, 0.06, 0.05, 0.9 * alpha),
-			half * 0.34, true)
-		var shift := fposmod(-gait / TAU, 1.0)
-		for i in 6:
-			var u := (float(i) + shift) / 6.0 - 0.5
-			var q := c + heading * u * len * 0.92
-			ci.draw_line(q - side * half * 0.14, q + side * half * 0.14, Color(0.42, 0.4, 0.36, 0.85 * alpha),
-				1.3 * k, true)
 
 
-## A small team banner on a pole carried behind every summoned troop
-## (never on a monster), its cloth rippling as it marches: the clearest
-## "this one was sent by a player" mark next to the team ring.
-func _pennant(pos: Vector2, heading: Vector2, half: float, team: Color, alpha: float, gait: float,
-		k: float) -> void:
-	var base := pos - heading * half * 0.55 + heading.orthogonal() * half * 0.35
-	var top := base + Vector2(0, -15.0 * k)
-	draw_line(base, top, Color(0.1, 0.08, 0.06, 0.9 * alpha), 2.2 * k, true)
-	draw_line(base, top, Color(0.78, 0.66, 0.46, alpha), 1.1 * k, true)
-	var back := -heading.x if absf(heading.x) > 0.2 else 1.0
-	var w := 9.0 * k * signf(back)
-	var wave := sin(anim * 9.0 + gait) * 1.6 * k
-	var pts := PackedVector2Array([top, top + Vector2(w, 2.0 + wave * 0.4),
-		top + Vector2(w * 0.8, 4.0 + wave), top + Vector2(0, 7.0 * k)])
-	var outline := PackedVector2Array(pts)
-	outline.append(top)
-	draw_colored_polygon(pts, Color(team.lightened(0.1), alpha))
-	draw_polyline(outline, Color(0.06, 0.08, 0.12, 0.85 * alpha), 1.1, true)
-	draw_circle(top, 1.4 * k, Color(Gfx.GOLD, alpha))
 
 
-## A wild monster on a lane: no team ring and no banner, a dark soft
-## shadow, and its own way of moving: the Slime hops and squashes, the
-## Wolf gallops, the Beetle skitters on six legs, the Bat flaps over its
-## shadow, the Ogre and Troll Chief stomp (with dust at each footfall).
-func _monster_art(ci: CanvasItem, pos: Vector2, type: String, angle: float, k: float, mod: Color,
-		alpha: float, moving: bool, gait: float) -> void:
-	var t: Texture2D = tex["monster_" + type]
-	var heading := Vector2.RIGHT.rotated(angle)
-	var half := t.get_width() / PAINT_PX / 2.0 * k
-	var sc := k / PAINT_PX
-	var sa := 1.0   # Scale along the heading...
-	var sp := 1.0   # ...and across it.
-	var turn := 0.0
-	var lift := 0.0  # Height off the ground (world px): the sprite rises off its shadow.
-	if not moving:
-		gait = anim * 3.0
-	match type:
-		"slime":
-			var u := fposmod(gait / TAU, 1.0)
-			var hop := sin(u * PI)
-			var land := pow(1.0 - hop, 6.0)
-			sa = 1.0 + 0.16 * hop - 0.1 * land
-			sp = 1.0 - 0.1 * hop + 0.16 * land
-			lift = hop * 5.0 * k
-		"wolf":
-			var g := sin(gait)
-			sa = 1.0 + 0.1 * g
-			sp = 1.0 - 0.05 * g
-			turn = sin(gait * 0.5) * 0.06
-			lift = absf(cos(gait)) * 1.5 * k
-		"beetle":
-			turn = sin(gait * 2.0) * 0.03
-			sp = 1.0 + 0.02 * sin(gait * 2.0)
-		"bat":
-			var f := sin(anim * 16.0 + gait)
-			sp = 0.6 + 0.4 * absf(f)
-			sa = 1.0 - 0.06 * absf(f)
-			lift = (10.0 + 2.5 * f) * k
-		"ogre", "troll":
-			turn = sin(gait) * 0.07
-			var bob := absf(sin(gait))
-			sa = 1.0 + 0.03 * bob
-			sp = 1.0 + 0.03 * bob
-	# Sprites face +x: "along" is x, "across" is y in the sprite's own frame.
-	var sx := sc * sa
-	var sy := sc * sp
-	var ground_r: float = MONSTER_ART[type].disc * k
-	var sh := pos + Vector2(2.0, 4.0) * k + Vector2(lift * 0.5, lift)
-	if type == "bat":
-		sh = pos + Vector2(4, 8) * k + Vector2(lift * 0.3, lift * 0.4)
-	var shk := 1.0 - clampf(lift / (30.0 * k), 0.0, 0.4)
-	ci.draw_set_transform(sh, 0.0, Vector2(1.0, 0.7))
-	ci.draw_circle(Vector2.ZERO, ground_r * 0.9 * shk, Color(WILD_DARK, 0.3 * alpha))
-	ci.draw_circle(Vector2.ZERO, ground_r * 0.6 * shk, Color(0, 0, 0, 0.18 * alpha))
-	ci.draw_set_transform(Vector2.ZERO)
-	if type == "beetle":
-		_beetle_legs(ci, pos, heading, gait, half, alpha, k, moving)
-	elif type in ["ogre", "troll"]:
-		_feet(ci, pos, heading, gait if moving else 0.0, half, alpha, Color("4a5a2a"), 0.16, moving)
-	var at := pos + Vector2(-lift * 0.25, -lift * 0.6)
-	var a := angle + turn
-	_spr_xy(ci, t, at + Vector2(1.0, 2.0) * k, a, sx, sy, Color(0, 0, 0, 0.3 * alpha))
-	_unit_outline(ci, t, at, a, sx, sy, alpha)
-	_spr_xy(ci, t, at, a, sx, sy, Color(mod, mod.a * alpha))
 
 
-## Six thin legs under the Beetle's shell, three a side, moving in the
-## insect tripod gait (front and back of one side with the middle of the
-## other).
-func _beetle_legs(ci: CanvasItem, pos: Vector2, heading: Vector2, gait: float, half: float,
-		alpha: float, k: float, moving: bool) -> void:
-	var side := heading.orthogonal()
-	for f in [-1.0, 1.0]:
-		for i in 3:
-			var along := (float(i) - 1.0) * half * 0.42
-			var phase := gait * 2.0 + (PI if (i % 2 == 0) == (f > 0.0) else 0.0)
-			var swing := sin(phase) * half * 0.16 if moving else 0.0
-			var hip: Vector2 = pos + heading * along + side * f * half * 0.3
-			var knee: Vector2 = hip + side * f * half * 0.42 + heading * (swing * 0.5 + (float(i) - 1.0) * half * 0.12)
-			var foot: Vector2 = knee + side * f * half * 0.18 + heading * (swing + (float(i) - 1.0) * half * 0.18)
-			var pts := PackedVector2Array([hip, knee, foot])
-			ci.draw_polyline(pts, Color(0.05, 0.03, 0.06, 0.9 * alpha), 2.6 * k, true)
-			ci.draw_polyline(pts, Color(0.33, 0.22, 0.3, alpha), 1.3 * k, true)
 
 
-## A thin, soft dark outline (#1A1410, about 70%) round a unit on the
-## field, its width scaled to the sprite: 1.5 px round small figures,
-## down to 1.0 px round big ones (40 px and up, the tanks), and at most
-## `w` (the thin-winged planes). The sprite is drawn dark twelve times,
-## faint, offset round a circle under it: where the copies overlap the
-## line builds to full strength, at its outer edge it fades, so the
-## line is smooth and never stepped.
-func _unit_outline(ci: CanvasItem, t: Texture2D, pos: Vector2, angle: float, sx: float, sy: float,
-		alpha: float, w := 1.5) -> void:
-	var px := maxf(t.get_width(), t.get_height()) * maxf(absf(sx), absf(sy))
-	var ow := minf(w, lerpf(1.5, 1.0, clampf((px - 28.0) / 12.0, 0.0, 1.0)))
-	var col := Color(0.102, 0.078, 0.063, 0.27 * alpha)
-	for i in 12:
-		_spr_xy(ci, t, pos + Vector2.RIGHT.rotated((i + 0.5) * TAU / 12.0) * ow, angle, sx, sy, col)
+
 
 
 ## Visual-only data for a troop (never read by the sim), made once, front
@@ -3449,11 +3111,11 @@ func _draw_swarm_vs() -> void:
 			var y0 := INF
 			for t in m:
 				y0 = minf(y0, t.vis.dpos.y)
-			var top := Vector2(m[0].vis.dpos.x - w / 2.0, y0 - 11.0 * boost - 6.0)
+			var top := Vector2(m[0].vis.dpos.x - w / 2.0, y0 - _unit_top("swarm", boost) - 8.0)
 			if over != null:
 				# Stacked on the token's own bar (or in its place), left-aligned.
 				var orr: float = maxf(_ua(over.type).disc, 12.0) * boost
-				top = over.vis.gpos + Vector2(-12.0, -orr - 12.0)
+				top = over.vis.gpos + Vector2(-12.0, -_unit_top(over.type, boost) - 8.0 - orr * 0.0)
 				if over.hp < over.max_hp:
 					top.y -= 7.0
 			var hp_col := Gfx.GO if frac > 0.5 else (Gfx.GOLD if frac > 0.25 else Gfx.BAD)
@@ -3524,9 +3186,17 @@ func _draw_troop(s: Side, t: Dictionary) -> void:
 	t.vis.ang = lerp_angle(t.vis.get("ang", want_ang), want_ang,
 		clampf(get_process_delta_time() * 12.0, 0.0, 1.0))
 	t.vis.last = pos
+	# 2.5D: a figure faces left or right, whichever way the lane runs
+	# (keeping its last facing on a straight up or down stretch), and
+	# turns round over an eighth of a second.
+	if absf(heading.x) > 0.3:
+		t.vis.face_to = signf(heading.x)
+	t.vis.face = move_toward(t.vis.get("face", t.vis.get("face_to", 1.0)), t.vis.get("face_to", 1.0),
+		get_process_delta_time() * 16.0)
 	var gait: float = t.vis.ph + t.dist / STRIDE.get(t.type, 30.0) * TAU
 	_troop_art(self, pos, t.type, ours, t.vis.ang, k, c, alpha * fade, true,
-		false, gait)
+		false, gait, t.vis.face)
+	var top_h := _unit_top(t.type, k)
 	if not t.type in FLYERS:
 		var step := int(floor(gait / PI))
 		if step != t.vis.get("step", step):
@@ -3548,14 +3218,15 @@ func _draw_troop(s: Side, t: Dictionary) -> void:
 	if t.slow_time > 0.0 and not plane and t.vis.get("ring", true):
 		# Frosted: an icy ring with a few drifting flakes. (A frosted plane
 		# only takes the icy tint, so a frosted V never knots into rings.)
-		draw_arc(pos, r + 4.0, 0, TAU, 24, Color(0.75, 0.95, 1.0, 0.85), 2.0, true)
+		_ellipse_ring(self, pos + Vector2(0, r * 0.12), r + 4.0, Color(0.75, 0.95, 1.0, 0.85), 2.0)
 		for i in 3:
 			var a: float = anim * 1.5 + i * TAU / 3.0 + t.vis.ph
-			draw_circle(pos + Vector2(cos(a), sin(a)) * (r + 4.0), 1.8, Color(1, 1, 1, 0.9))
+			draw_circle(pos + Vector2(0, r * 0.12) + Vector2(cos(a), sin(a) * ISO_FLAT) * (r + 4.0), 1.8,
+				Color(1, 1, 1, 0.9))
 	if t.hp < t.max_hp:
 		# Only hurt troops show a bar; a plane's is shorter and sits closer.
 		var w := 24.0 if not plane else 16.0
-		var top: Vector2 = pos + Vector2(-w / 2.0, -r - (12.0 if not plane else 6.0))
+		var top: Vector2 = pos + Vector2(-w / 2.0, -top_h - 8.0)
 		var frac: float = clampf(t.hp / t.max_hp, 0.0, 1.0)
 		var hp_col := Gfx.GO if frac > 0.5 else (Gfx.GOLD if frac > 0.25 else Gfx.BAD)
 		if t.get("wild", false):
@@ -3564,7 +3235,7 @@ func _draw_troop(s: Side, t: Dictionary) -> void:
 		Gfx.rounded(self, Rect2(top - Vector2(1.5, 1.5), Vector2(w + 3, 7)), Gfx.INK, 3)
 		Gfx.rounded(self, Rect2(top, Vector2(maxf(w * frac, 2.0), 4)), hp_col, 2)
 	if stack_n.has(t):
-		_stack_badge(pos + Vector2(r * 0.75, -r * 0.75), stack_n[t], team)
+		_stack_badge(pos + Vector2(r * 0.8, -top_h * 0.7), stack_n[t], team)
 
 
 ## "xN" on the front token of a stack: a small dark pill with a team ring.
@@ -3660,13 +3331,16 @@ func _draw_death(e: Dictionary, u: float) -> void:
 	var flash := Color(2.2, 2.2, 2.2) if u < 0.08 else Color.WHITE
 	if t == null:
 		return
+	var face: float = signf(vis.get("face", 1.0)) if vis.get("face", 1.0) != 0.0 else 1.0
+	var disc: float = _ua(type).disc * vis.get("k", 1.0)
+	var foot := pos + Vector2(0, disc * 0.45)
 	match type:
 		"slime":
 			# Burst: flattens out into a puddle that soaks away.
-			var sq := 1.0 + 0.9 * minf(u * 3.0, 1.0)
+			var sq := 1.0 + 0.7 * minf(u * 3.0, 1.0)
 			var a := 1.0 - smoothstep(0.35, 1.0, u)
-			_spr_xy(self, t, pos, ang, base_sc * sq, base_sc * sq * (1.0 - 0.55 * minf(u * 3.0, 1.0)),
-				Color(flash * Color(0.9, 1.0, 0.85), a * 0.85))
+			_stand(self, t, foot, base_sc * sq, Color(flash * Color(0.9, 1.0, 0.85), a * 0.85), face, 0.0,
+				(1.0 - 0.8 * minf(u * 3.0, 1.0)) / sq)
 			if not e.has("burst"):
 				e.burst = true
 				for i in 7:
@@ -3674,29 +3348,26 @@ func _draw_death(e: Dictionary, u: float) -> void:
 					fx.append({"kind": "drop", "pos": pos, "vel": d * randf_range(14, 24), "t": 0.0,
 						"life": 0.45, "r": 2.4, "col": Color("8fd65a")})
 		"swarm", "bat":
-			# Spiral down onto the shadow, shrinking.
-			var spin := ang + u * u * 9.0
-			var fall := Vector2(4, 8) * u
-			var sc: float = base_sc * (1.0 - 0.55 * u)
-			_spr_xy(self, t, pos + fall + Vector2(4, 8) * (1.0 - u), spin, sc, sc, Color(0, 0, 0, 0.25 * (1.0 - u)))
-			_spr_xy(self, t, pos + fall, spin, sc, sc, Color(flash * Color(0.75, 0.7, 0.7), 1.0 - u * u))
+			# Spin down out of the sky onto the shadow, shrinking.
+			var sc: float = base_sc * (1.0 - 0.45 * u)
+			var h := 18.0 * (1.0 - u * u)
+			_ellipse(self, foot, disc * (0.6 + 0.3 * u), Color(0, 0, 0, 0.25 * (1.0 - u)))
+			_stand(self, t, foot - Vector2(0, h), sc, Color(flash * Color(0.75, 0.7, 0.7), 1.0 - u * u),
+				face, face * u * u * 2.5)
 			if type == "swarm":
-				draw_circle(pos + fall * 0.5, 3.0 + 5.0 * u, Color(0.25, 0.25, 0.25, 0.35 * (1.0 - u)))
+				draw_circle(foot - Vector2(0, h + 6.0), 3.0 + 5.0 * u, Color(0.25, 0.25, 0.25, 0.35 * (1.0 - u)))
 		"brute":
 			# Blast, then a scorched, smoking wreck that fades.
-			_spr_xy(self, t, pos, ang + u * 0.25, base_sc, base_sc, Color(Color(0.3, 0.27, 0.25), 1.0 - u * u))
-			draw_circle(pos + Vector2(u * 4.0, -u * 16.0), 5.0 + u * 7.0, Color(0.2, 0.2, 0.2, 0.3 * (1.0 - u)))
+			_stand(self, t, foot, base_sc, Color(Color(0.3, 0.27, 0.25), 1.0 - u * u), face, u * 0.12 * face)
+			draw_circle(pos + Vector2(u * 4.0, -12.0 - u * 18.0), 5.0 + u * 7.0, Color(0.2, 0.2, 0.2, 0.3 * (1.0 - u)))
 		_:
-			# Topple: tips over sideways (squashing as it falls flat),
+			# Topple: falls over backwards (away from where it walked),
 			# darkens and sinks away.
 			var tip := smoothstep(0.0, 0.55, u)
-			var dir := 1.0 if int(pos.x + pos.y) % 2 == 0 else -1.0
-			var sc: float = base_sc * (1.0 - 0.12 * tip)
 			var dark := Color.WHITE.lerp(Color(0.45, 0.42, 0.4), smoothstep(0.2, 0.8, u))
 			var a := 1.0 - smoothstep(0.55, 1.0, u)
-			var side := Vector2.RIGHT.rotated(ang).orthogonal() * dir * tip * 4.0
-			_spr_xy(self, t, pos + side, ang + dir * tip * 1.2, sc, sc * (1.0 - 0.45 * tip),
-				Color(flash * dark, a))
+			_stand(self, t, foot, base_sc * (1.0 - 0.1 * tip), Color(flash * dark, a), face,
+				-face * tip * 1.35, 1.0 - 0.15 * tip)
 
 
 ## A unit that reached a base: it lunges into the keep and strikes (a
@@ -3715,8 +3386,10 @@ func _draw_breach(e: Dictionary, u: float) -> void:
 		t = tex["troop_%s_%s" % [type, "foe" if theirs else "you"]]
 	var lunge := sin(minf(u * 1.6, 1.0) * PI * 0.5)
 	var at := pos + dir * 16.0 * lunge
-	var sc := 1.0 / PAINT_PX * (SWARM_K if type == "swarm" else 1.0) * (1.0 + 0.25 * lunge)
-	_spr(self, t, at, dir.angle(), sc, Color(1, 1, 1, 1.0 - smoothstep(0.5, 1.0, u)))
+	var sc := 1.0 / PAINT_PX * (SWARM_K if type == "swarm" else 1.0) * (1.0 + 0.15 * lunge)
+	var lift := 18.0 if type in FLYERS else 0.0
+	_stand(self, t, at + Vector2(0, _ua(type).disc * 0.45 - lift), sc,
+		Color(1, 1, 1, 1.0 - smoothstep(0.5, 1.0, u)), 1.0 if dir.x >= 0.0 else -1.0, dir.x * lunge * 0.15)
 	if u > 0.3:
 		var s := (u - 0.3) / 0.7
 		var c := at + dir * 10.0
@@ -3809,6 +3482,226 @@ func _shadow(ci: CanvasItem, pos: Vector2, r: float, a := 0.28) -> void:
 	ci.draw_set_transform(pos, 0.0, Vector2(1.0, 0.62))
 	ci.draw_circle(Vector2.ZERO, r, Color(0, 0, 0, a))
 	ci.draw_set_transform(Vector2.ZERO)
+
+
+# --- Drawing: 2.5D (3/4 view) ---------------------------------------------------
+# Everything that stands on the field (towers, keeps, troops, monsters,
+# trees and rocks) is a semi-realistic 3/4-view render, drawn upright with
+# its feet on the ground and sorted back to front by where it stands. The
+# ground stays a top-down plane; a circle on it (a team ring, a shadow)
+# shows as an ellipse ISO_FLAT as tall as it is wide.
+
+const ISO_FLAT := 0.58      ## Height / width of a ground circle seen by the 3/4 camera.
+const ISO_SINK := 0.28      ## A tower bitmap's bottom edge sits this share of its width below the tower's centre.
+const ISO_MUZZLE := 0.86    ## A tower's weapon sits this share of its drawn height above its bottom edge.
+## The 2.5D art is drawn 30% bigger than the old painted set (tools/process_real.py
+## SIZE_K) so its detail shows; ground rings grow by ISO_RING and trees, rocks
+## and props by ISO_DECOR to match.
+const ISO_RING := 1.2
+const ISO_DECOR := 1.15
+
+
+## An upright sprite: the bottom centre of its bitmap on `foot`, scaled by
+## `sc`, mirrored by a negative `flip` (facing left), leaned by `tilt`
+## (radians, round the foot) and squashed to `sy` of its height.
+func _stand(ci: CanvasItem, t: Texture2D, foot: Vector2, sc: float, mod := Color.WHITE, flip := 1.0,
+		tilt := 0.0, sy := 1.0) -> void:
+	if absf(flip) < 0.2:  # Mid-turn: never edge-on.
+		flip = -0.2 if flip < 0.0 else 0.2
+	ci.draw_set_transform(foot, tilt, Vector2(sc * flip, sc * sy))
+	ci.draw_texture(t, Vector2(-t.get_width() / 2.0, -t.get_height()), mod)
+	ci.draw_set_transform(Vector2.ZERO)
+
+
+## A filled circle of radius `r` lying on the ground at `c`.
+func _ellipse(ci: CanvasItem, c: Vector2, r: float, col: Color, flat := ISO_FLAT) -> void:
+	ci.draw_set_transform(c, 0.0, Vector2(1.0, flat))
+	ci.draw_circle(Vector2.ZERO, r, col, true, -1.0, true)
+	ci.draw_set_transform(Vector2.ZERO)
+
+
+## A ring (or an arc from `a0` to `a1`) of radius `r` lying on the ground,
+## `w` px wide whatever the squash.
+func _ellipse_ring(ci: CanvasItem, c: Vector2, r: float, col: Color, w: float, a0 := 0.0, a1 := TAU,
+		flat := ISO_FLAT) -> void:
+	var n := maxi(8, int(48.0 * absf(a1 - a0) / TAU))
+	var pts := PackedVector2Array()
+	for i in n + 1:
+		var a := lerpf(a0, a1, float(i) / n)
+		pts.append(c + Vector2(cos(a) * r, sin(a) * r * flat))
+	ci.draw_polyline(pts, col, w, true)
+
+
+## Where a field tower's weapon is: its shots, flashes and charge glows
+## come from there.
+func _tower_tip(t: Dictionary, c: Vector2, k := 1.0) -> Vector2:
+	var lv := clampi(t.level, 1, 3)
+	var tx: Texture2D = tex["%s_%d" % [t.type, lv]]
+	return _iso_tip(c, tx, k * LEVEL_STEP[lv - 1] / PAINT_PX, t.get("face", 1.0))
+
+
+func _iso_tip(c: Vector2, tx: Texture2D, sc: float, face: float) -> Vector2:
+	var w := tx.get_width() * sc
+	return c + Vector2(face * w * 0.04, w * ISO_SINK - tx.get_height() * sc * ISO_MUZZLE)
+
+
+## A tower in 3/4 view. On the field (`ci` is the field, not a card)
+## `part` 1 is what lies on the ground (its soft cast shadow and the team
+## ring), 2 the tower itself, standing on `c`, 0 both. Off the field
+## (Build cards, the upgrade panel, the menu) the whole tower is fitted
+## into the old pad's box round `c`.
+func _tower_iso(ci: CanvasItem, c: Vector2, type: String, k: float, ours: bool, recoil: float,
+		alpha: float, glow: bool, dim: float, grey: bool, lv: int, card: bool, part: int,
+		tscale: float, face: float) -> void:
+	var key := "%s_%d" % [type, lv]
+	var t: Texture2D = tex[key + "_grey"] if grey and tex.has(key + "_grey") else tex[key]
+	var team := DISC_YOU if ours else DISC_FOE
+	if grey:
+		team = team.lerp(Color(team.get_luminance(), team.get_luminance(), team.get_luminance()), 0.5)
+	var mod := Color(dim, dim, dim, alpha)
+	if card or ci != self:
+		var box := (CARD_TURRET * 1.12 if card else (RIM_OUT + 5.0) * 2.0) * k
+		var fs := box / maxf(t.get_width(), t.get_height())
+		var foot := c + Vector2(0, t.get_height() * fs / 2.0)
+		if not card:
+			_ellipse(ci, foot + Vector2(3.0, -2.0) * k, t.get_width() * fs * 0.42, Color(0, 0, 0, 0.25 * alpha))
+		_stand(ci, t, foot, fs, mod)
+		return
+	var sc: float = k * LEVEL_STEP[lv - 1] * tscale / PAINT_PX
+	var w: float = t.get_width() * sc
+	if part != 2:
+		var r := (RIM_OUT + 3.0) * k * ISO_RING
+		# Cast shadow down and right (the renders are lit from the upper left).
+		_ellipse(self, c + Vector2(r * 0.42, r * 0.16), r * 1.12, Color(0, 0, 0, 0.3 * alpha))
+		if glow:
+			_ellipse(self, c, r + 4.0 * k, Color(Gfx.GOLD, 0.9))
+		_ellipse(self, c, r + 1.0 * k, Color(team, 0.2 * alpha))
+		_ellipse_ring(self, c, r, Color(TOWER_OUTLINE, 0.8 * alpha), 4.2 * k)
+		_ellipse_ring(self, c, r, Color(team.lightened(0.12), alpha), 2.4 * k)
+	if part != 1:
+		var foot := c + Vector2(0, w * ISO_SINK)
+		# Recoil: the tower dips a touch right after a shot.
+		_stand(self, t, foot, sc * (1.0 + recoil * 0.015), mod, face, 0.0, 1.0 - recoil * 0.045)
+		if recoil > 0.55:
+			var tip := _iso_tip(c, t, sc, face)
+			var f := (recoil - 0.55) / 0.45
+			var col := Color(0.75, 0.95, 1.0) if type == "frost" else Color(1.0, 0.82, 0.45)
+			draw_circle(tip, (3.0 + 4.0 * f) * k, Color(col, 0.55 * f))
+			draw_circle(tip, (1.5 + 2.0 * f) * k, Color(1, 1, 0.92, f))
+
+
+## Level pips: gold studs on the front of the tower's team ring.
+func _iso_pips(c: Vector2, level: int, k: float) -> void:
+	var r := (RIM_OUT + 3.0) * k * ISO_RING
+	for i in Balance.MAX_LEVEL:
+		var a := PI / 2.0 + (1.0 - i) * 0.36
+		var p := c + Vector2(cos(a) * r, sin(a) * r * ISO_FLAT)
+		draw_circle(p, 4.3, Gfx.INK)
+		draw_circle(p, 2.9, Gfx.GOLD if i < level else Color(1, 1, 1, 0.22))
+
+
+## How far a unit's drawn figure reaches above its ground position (for
+## its HP bar, badges and the pennant).
+func _unit_top(type: String, k: float) -> float:
+	var t: Texture2D = tex["monster_" + type] if MONSTER_ART.has(type) else tex["troop_%s_you" % type]
+	var sc: float = _ua(type).size * k / PAINT_PX * (SWARM_K if type == "swarm" else 1.0)
+	var lift := 18.0 * k if type in FLYERS else 0.0
+	return t.get_height() * sc + lift - _ua(type).disc * k * 0.45
+
+
+## A troop or monster in 3/4 view, facing right (`face` 1) or left (-1;
+## in between while it turns). Its shadow and, for summoned troops, the
+## team ring lie on the ground; the figure walks with a bob and a sway,
+## the Slime hops, the Wolf gallops, the Bat and the planes fly above
+## their shadows. On a Send card (`card`) it stands on a team disc.
+func _unit_iso(ci: CanvasItem, pos: Vector2, type: String, ours: bool, face: float, k: float,
+		mod: Color, alpha: float, moving: bool, card: bool, gait: float) -> void:
+	var art := _ua(type)
+	var wild := MONSTER_ART.has(type)
+	var t: Texture2D = tex["monster_" + type] if wild else tex["troop_%s_%s" % [type, "you" if ours else "foe"]]
+	var sc: float = art.size * k / PAINT_PX
+	var r: float = art.disc * k * (1.0 if card else ISO_RING)
+	var team := DISC_YOU if ours else DISC_FOE
+	if card:
+		ci.draw_circle(pos + Vector2(0, 1.5) * k, r * 1.08, Color(0, 0, 0, 0.2 * alpha))
+		ci.draw_circle(pos, r * 1.05, Color(Color("dfeafb"), alpha))
+		ci.draw_arc(pos, r * 1.05 - 1.2 * k, 0, TAU, 32, Color(team, alpha), 2.4 * k, true)
+		var fs := r * 2.25 / maxf(t.get_width(), t.get_height())
+		_stand(ci, t, pos + Vector2(0, t.get_height() * fs / 2.0), fs, Color(mod, mod.a * alpha))
+		return
+	if not moving:
+		gait = anim * 2.0  # Idle: a slow breath.
+	var lift := 0.0
+	var tilt := 0.0
+	var sx := 1.0
+	var sy := 1.0
+	match type:
+		"runner", "knight", "medic":
+			var bob := absf(sin(gait))
+			if moving:
+				lift = bob * (1.8 if type == "runner" else 1.1) * k
+				tilt = sin(gait) * (0.07 if type == "runner" else 0.045)
+			else:
+				sy = 1.0 + 0.012 * sin(gait)
+		"brute":
+			# Engine shiver and a slow rock on the suspension.
+			tilt = sin(anim * 23.0) * 0.006 + sin(gait * 0.5) * 0.012
+			lift = absf(sin(anim * 31.0)) * 0.35 * k
+		"slime":
+			var u := fposmod(gait / TAU, 1.0)
+			var hop := sin(u * PI)
+			var land := pow(1.0 - hop, 6.0)
+			sy = 1.0 + 0.16 * hop - 0.14 * land
+			sx = 1.0 - 0.08 * hop + 0.14 * land
+			lift = hop * 5.0 * k
+		"wolf":
+			lift = absf(cos(gait)) * 2.6 * k
+			tilt = sin(gait) * 0.08
+		"beetle":
+			tilt = sin(gait * 2.0) * 0.03
+			lift = absf(sin(gait * 2.0)) * 0.6 * k
+		"ogre", "troll":
+			tilt = sin(gait) * 0.06
+			lift = absf(sin(gait)) * 1.3 * k
+		"bat":
+			var f := sin(anim * 16.0 + gait)
+			sy = 0.72 + 0.28 * absf(f)
+			lift = (18.0 + 3.0 * f) * k
+		"swarm":
+			sc *= SWARM_K
+			lift = 18.0 * k + sin(anim * 2.2 + gait) * 1.5 * k
+			tilt = sin(anim * 2.2 + gait) * 0.05
+	var fly := type in FLYERS
+	var foot := pos + Vector2(0, r * 0.45)
+	# Shadow on the ground, smaller and fainter the higher the figure is.
+	var shk := 1.0 - clampf(lift / (40.0 * k), 0.0, 0.45)
+	_ellipse(ci, foot + Vector2(r * 0.3, -r * 0.08), r * 0.95 * shk,
+		Color(WILD_DARK if wild else Color.BLACK, (0.32 if wild else 0.3) * alpha * shk))
+	if not wild and not fly:
+		# The team ring on the ground: only summoned troops stand on one.
+		var rc := pos + Vector2(0, r * 0.12)
+		_ellipse(ci, rc, r, Color(team, 0.22 * alpha))
+		_ellipse_ring(ci, rc, r, Color(TOWER_OUTLINE, 0.85 * alpha), 3.4 * k)
+		_ellipse_ring(ci, rc, r, Color(team.lightened(0.08) if ours else team, alpha), 2.0 * k)
+	var body := foot - Vector2(0, lift)
+	_stand(ci, t, body, sc * sx, Color(mod, mod.a * alpha), face, tilt, sy)
+	if not wild and not fly and ci == self:
+		# A small team banner over the figure's back.
+		var h := t.get_height() * sc * sy
+		var w := t.get_width() * sc
+		var base := body + Vector2(-face * w * 0.28, -h * 0.55)
+		var top := base + Vector2(0, -h * 0.55 - 6.0 * k)
+		draw_line(base, top, Color(0.1, 0.08, 0.06, 0.9 * alpha), 2.2 * k, true)
+		draw_line(base, top, Color(0.78, 0.66, 0.46, alpha), 1.1 * k, true)
+		var bw := -9.0 * k * signf(face if face != 0.0 else 1.0)
+		var wave := sin(anim * 9.0 + gait) * 1.6 * k
+		var pts := PackedVector2Array([top, top + Vector2(bw, 2.0 + wave * 0.4),
+			top + Vector2(bw * 0.8, 4.0 + wave), top + Vector2(0, 7.0 * k)])
+		var outline := PackedVector2Array(pts)
+		outline.append(top)
+		draw_colored_polygon(pts, Color(team.lightened(0.1), alpha))
+		draw_polyline(outline, Color(0.06, 0.08, 0.12, 0.85 * alpha), 1.1, true)
+		draw_circle(top, 1.4 * k, Color(Gfx.GOLD, alpha))
 
 
 # --- Drawing: HUD --------------------------------------------------------------
@@ -4030,8 +3923,8 @@ func _draw_wave_chip() -> void:
 ## A monster's painted face for the HUD, facing up.
 func _monster_icon(ci: CanvasItem, c: Vector2, type: String, k: float) -> void:
 	var t: Texture2D = tex["monster_" + type]
-	var fit := 26.0 / (t.get_width() / PAINT_PX)
-	_spr(ci, t, c, -PI / 2.0, fit * k * 1.4 / PAINT_PX)
+	var fit := 26.0 / (maxf(t.get_width(), t.get_height()) / PAINT_PX)
+	_spr(ci, t, c, 0.0, fit * k * 1.4 / PAINT_PX)
 
 
 ## When a wave arrives: "WAVE N" and what it is, big in the middle of the

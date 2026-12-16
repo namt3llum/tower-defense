@@ -8,6 +8,7 @@ and CC-BY ones must be credited here and on an in-game credits screen.
 |---|---|---|---|---|
 | Painted battlefield art | `assets/sprites/` troops (`troop_*`), wave monsters (`monster_*`), towers (`tower_base`, `gun_1`..`sniper_3`), keeps (`hq_*`), trees, bushes, rocks and the lawn, path and river textures (`ground_*.jpg`) | Made for this game: generated with FLUX.1 [schnell] (Apache 2.0 model license) on the owner's PC, processed by `tools/process_painted.py` | CC0 1.0 (made for this game; released under CC0 like the rest) | this repository |
 | Biome art (overhaul) | `assets/sprites/biomes/` (each map's lawn, road and river textures, trees, bushes, rocks and small props for the meadow, autumn, winter, desert and volcanic maps) and `assets/sprites/tower_base_l1..l3.png` (the tower platforms per level) | Made for this game: generated with FLUX.1 [schnell] (Apache 2.0 model license) on the owner's PC (set 7, td_painted7), processed by `tools/process_biomes.py` | CC0 1.0 | this repository |
+| Semi-realistic 2.5D art | `assets/sprites/` towers (`gun_1`..`sniper_3`), troops (`troop_*`), wave monsters (`monster_*`), keeps (`hq_*`), trees, bushes, rocks, the meadow lawn and path, and in `assets/sprites/biomes/` every biome's keeps, trees, bushes, rocks, props and most lawn, road and river textures (these replace the painted versions above) | Made for this game: 3/4-view renders generated with FLUX.1 [schnell] (Apache 2.0 model license) on the owner's PC (sets td_real2, td_real3 and the hyper-realistic td_hyper2; towers, units, keeps and decor now come from td_hyper2, drawn 30% bigger), processed by `tools/process_real.py` | CC0 1.0 | this repository |
 | Effect textures | `assets/fx/` (smoke, flame, glow, sparks, ground marks, leaves, petals, wings, birds) | Made for this game: drawn procedurally by `tools/make_fx.py` | CC0 1.0 | this repository |
 | Tower Defense (top-down) pack | `assets/sprites/` effects only: `blast.png`, `fire.png`, `spark.png`, `debris.png` (128px "Retina" versions) | Kenney (kenney.nl) | CC0 1.0 | https://kenney.nl/assets/tower-defense-top-down |
 | UI Pack | `assets/ui/` (buttons) | Kenney (kenney.nl) | CC0 1.0 | https://kenney.nl/assets/ui-pack |
@@ -35,6 +36,14 @@ per world pixel, a dark outline on the turrets, a red `_foe` copy of each
 troop and keep (only the blue accents are hue-shifted), and the ground
 textures made seamless and calmed. The picks per subject are listed at the
 top of that script.
+
+The semi-realistic set (td_real2, td_real3: four seeds per subject, raw
+sets not in the repo) is rebuilt by `tools/process_real.py RAW2_DIR` (with
+td_real3 next to it, or RAW3=...): rembg cut-out (or a white key for thin
+bare branches), trimmed with the feet on the bitmap's bottom edge, sized in
+world px, red `_foe` copies of troops and keeps, and the ground textures
+made seamless and calmed. Picks are at the top of that script. The meadow
+river and the winter road still use the painted textures.
 
 The lawn, river and path are the painted textures, shaded and blended in
 code (`assets/shaders/ground.gdshader` and `scripts/main.gd`); the worn

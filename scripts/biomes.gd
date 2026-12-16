@@ -13,10 +13,10 @@ const DATA := {
 		"grass": "res://assets/sprites/ground_grass.jpg", "dirt": "res://assets/sprites/biomes/meadow/ground_dirt.jpg",
 		"water": "res://assets/sprites/ground_water.jpg", "water_mode": 0,
 		"me_grass": Color(0.31, 0.54, 0.29), "foe_grass": Color(0.455, 0.633, 0.28),
-		"grass_mean": Vector3(0.31, 0.667, 0.278), "lawn": [0.42, 0.3, 0.78],
+		"grass_mean": Vector3(0.31, 0.667, 0.278), "lawn": [0.3, 0.3, 0.78],
 		"water_col": Color(0.24, 0.50, 0.66), "water_mean": Vector3(0.256, 0.721, 0.787),
 		"bank": Color(0.42, 0.36, 0.25), "wet_bank": Color(0.184, 0.369, 0.165),
-		"dirt_tint": Color(0.86, 1.0, 1.7), "edge": [Color("5e3a1c"), Color("7a5028")], "trodden": Color("3a4f1e"), "scuff": Color("7a5a32"),
+		"dirt_tint": Color(0.95, 0.95, 0.95), "edge": [Color("5e3a1c"), Color("7a5028")], "trodden": Color("3a4f1e"), "scuff": Color("7a5a32"),
 		"tuft": [Color("4a7f2a"), Color("5e9a34"), Color("a8d45a")], "flowers": true,
 		"decor": "", "props": ["meadow_flowers", "meadow_mushrooms", "meadow_stump"],
 		"ground_col": Color("8a6a48"), "grade": Color(1, 1, 1), "frame": Color(1, 1, 1),
@@ -49,7 +49,7 @@ const DATA := {
 		"lawn": [0.6, 0.2, 0.6],
 		"water_col": Color(0.2, 0.62, 0.66),
 		"bank": Color(0.6, 0.5, 0.32), "wet_bank": Color(0.45, 0.5, 0.25),
-		"dirt_tint": Color(0.9, 0.78, 0.68), "edge": [Color("6e4426"), Color("8a5a34")], "trodden": Color("8a6a3a"), "scuff": Color("a07a48"),
+		"dirt_tint": Color(0.95, 0.9, 0.86), "edge": [Color("6e4426"), Color("8a5a34")], "trodden": Color("8a6a3a"), "scuff": Color("a07a48"),
 		"tuft": [Color("8a8a3a"), Color("a8a050"), Color("e0d080")], "flowers": false,
 		"hedge_bed": Color("b08a50"), "decor": "desert", "props": ["desert_skull", "desert_cactus", "desert_pot"],
 		"ground_col": Color("c8a46a"), "grade": Color(1.04, 1.0, 0.94), "frame": Color(1, 1, 1),
@@ -83,7 +83,7 @@ static func get_biome(name: String) -> Dictionary:
 	var mp := DIR + name + "/meta.json"
 	if ResourceLoader.exists(mp):
 		var meta: Dictionary = (load(mp) as JSON).data
-		if meta.has("ground_grass_mean") and b.decor != "":
+		if meta.has("ground_grass_mean"):
 			var m: Array = meta.ground_grass_mean
 			var lum: float = m[0] * 0.299 + m[1] * 0.587 + m[2] * 0.114
 			var sat: float = b.lawn[2]
