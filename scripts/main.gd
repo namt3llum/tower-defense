@@ -1427,7 +1427,7 @@ func _draw() -> void:
 				var d: Dictionary = it[2]
 				var tint: Color = decor_tint.get(d.kind, Color.WHITE)
 				tint.a = it[3]
-				var k: float = DECOR_PX[d.kind] / (FRAME_R[d.kind] * 2.0)
+				var k: float = DECOR_PX[d.kind] / (FRAME_R[d.kind] * 2.0) * ISO_DECOR
 				var w := _sway_of(d.kind, d.pos)
 				_stand(self, tex[d.kind], d.pos + Vector2(0, DECOR_PX[d.kind] * 0.2), k * w.y, tint,
 					1.0 if sin(d.angle * 7.0) >= 0.0 else -1.0, w.x * 0.5)
@@ -2090,7 +2090,7 @@ func _draw_frame() -> void:
 	shown.sort_custom(func(a, b): return a.pos.y < b.pos.y)
 	for d in shown:
 		var w := _sway_of(d.kind, d.pos)
-		_stand(self, tex[d.kind], d.pos + Vector2(0, d.r * 0.45), d.scale * w.y, d.tint,
+		_stand(self, tex[d.kind], d.pos + Vector2(0, d.r * 0.45), d.scale * w.y * ISO_DECOR, d.tint,
 			1.0 if d.angle >= 0.0 else -1.0, w.x * 0.5)
 
 
@@ -2506,18 +2506,18 @@ func _draw_base(s: Side, part := 0) -> void:
 	var b := s.base_pos()
 	var team := Gfx.YOU if s == me else Gfx.FOE
 	if part != 2:
-		_ellipse(self, b + Vector2(10, 6), 44.0, Color(0, 0, 0, 0.3))
-		_ellipse(self, b, 40.0, Color(Gfx.INK, 0.8))
-		_ellipse_ring(self, b, 37.0, Color(0, 0, 0, 0.45), 5.0)
+		_ellipse(self, b + Vector2(12, 7), 52.0, Color(0, 0, 0, 0.3))
+		_ellipse(self, b, 46.0, Color(Gfx.INK, 0.8))
+		_ellipse_ring(self, b, 43.0, Color(0, 0, 0, 0.45), 5.0)
 		var frac := clampf(float(s.lives) / Balance.START_LIVES, 0.0, 1.0)
 		var ring := team.lightened(0.15) if frac > 0.3 else Gfx.BAD
-		_ellipse_ring(self, b, 37.0, ring, 5.0, -PI / 2.0, -PI / 2.0 + TAU * frac)
-		_ellipse(self, b, 33.0, Color(team.darkened(0.55), 0.9))
+		_ellipse_ring(self, b, 43.0, ring, 5.0, -PI / 2.0, -PI / 2.0 + TAU * frac)
+		_ellipse(self, b, 39.0, Color(team.darkened(0.55), 0.9))
 	if part != 1:
 		var keep: Texture2D = tex["hq_you" if s == me else "hq_foe"]
 		var bob := 1.0 + 0.008 * sin(anim * 1.7 + b.x)
-		# About 92px across: the keep out-ranks every tower.
-		_stand(self, keep, b + Vector2(0, 26), 1.0 / PAINT_PX, Color.WHITE, 1.0, 0.0, bob)
+		# About 120px across: the keep out-ranks every tower.
+		_stand(self, keep, b + Vector2(0, 30), 1.0 / PAINT_PX, Color.WHITE, 1.0, 0.0, bob)
 
 
 ## Lives on a dark pill with a team rim under the keep.
@@ -3494,6 +3494,11 @@ func _shadow(ci: CanvasItem, pos: Vector2, r: float, a := 0.28) -> void:
 const ISO_FLAT := 0.58      ## Height / width of a ground circle seen by the 3/4 camera.
 const ISO_SINK := 0.28      ## A tower bitmap's bottom edge sits this share of its width below the tower's centre.
 const ISO_MUZZLE := 0.86    ## A tower's weapon sits this share of its drawn height above its bottom edge.
+## The 2.5D art is drawn 30% bigger than the old painted set (tools/process_real.py
+## SIZE_K) so its detail shows; ground rings grow by ISO_RING and trees, rocks
+## and props by ISO_DECOR to match.
+const ISO_RING := 1.2
+const ISO_DECOR := 1.15
 
 
 ## An upright sprite: the bottom centre of its bitmap on `foot`, scaled by
@@ -3565,7 +3570,7 @@ func _tower_iso(ci: CanvasItem, c: Vector2, type: String, k: float, ours: bool, 
 	var sc: float = k * LEVEL_STEP[lv - 1] * tscale / PAINT_PX
 	var w: float = t.get_width() * sc
 	if part != 2:
-		var r := (RIM_OUT + 3.0) * k
+		var r := (RIM_OUT + 3.0) * k * ISO_RING
 		# Cast shadow down and right (the renders are lit from the upper left).
 		_ellipse(self, c + Vector2(r * 0.42, r * 0.16), r * 1.12, Color(0, 0, 0, 0.3 * alpha))
 		if glow:
@@ -3587,7 +3592,7 @@ func _tower_iso(ci: CanvasItem, c: Vector2, type: String, k: float, ours: bool, 
 
 ## Level pips: gold studs on the front of the tower's team ring.
 func _iso_pips(c: Vector2, level: int, k: float) -> void:
-	var r := (RIM_OUT + 3.0) * k
+	var r := (RIM_OUT + 3.0) * k * ISO_RING
 	for i in Balance.MAX_LEVEL:
 		var a := PI / 2.0 + (1.0 - i) * 0.36
 		var p := c + Vector2(cos(a) * r, sin(a) * r * ISO_FLAT)
@@ -3615,7 +3620,7 @@ func _unit_iso(ci: CanvasItem, pos: Vector2, type: String, ours: bool, face: flo
 	var wild := MONSTER_ART.has(type)
 	var t: Texture2D = tex["monster_" + type] if wild else tex["troop_%s_%s" % [type, "you" if ours else "foe"]]
 	var sc: float = art.size * k / PAINT_PX
-	var r: float = art.disc * k
+	var r: float = art.disc * k * (1.0 if card else ISO_RING)
 	var team := DISC_YOU if ours else DISC_FOE
 	if card:
 		ci.draw_circle(pos + Vector2(0, 1.5) * k, r * 1.08, Color(0, 0, 0, 0.2 * alpha))

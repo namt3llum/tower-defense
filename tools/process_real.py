@@ -32,56 +32,87 @@ PX = 4.0
 # name -> (raw pick, mirror). Mirror flips a render that faces left, so
 # every unit faces right (+x) like the game expects.
 TOWERS = {
-    "gun_1": ("gun_1_s1", False), "gun_2": ("gun_2_s1", False), "gun_3": ("gun_3_s1", False),
-    "cannon_1": ("cannon_1_s3", False), "cannon_2": ("cannon_2_s2", False), "cannon_3": ("cannon_3_s2", False),
-    "frost_1": ("frost_1_s2", False), "frost_2": ("frost_2_s2", False), "frost_3": ("frost_3_s4", False),
-    "sniper_1": ("sniper_1_s4", False), "sniper_2": ("sniper_2_s2", False), "sniper_3": ("sniper_3_s2", False),
+    "gun_1": ("v5:gun_1_s1", False),
+    "gun_2": ("v5:gun_2_s1", False),
+    "gun_3": ("v5:gun_3_s3", False),
+    "cannon_1": ("v5:cannon_1_s3", False),
+    "cannon_2": ("v5:cannon_2_s2", False),
+    "cannon_3": ("v5:cannon_3_s1", False),
+    "frost_1": ("v5:frost_1_s2", False),
+    "frost_2": ("v5:frost_2_s3", False),
+    "frost_3": ("v5:frost_3_s3", False),
+    "sniper_1": ("v5:sniper_1_s4", False),
+    "sniper_2": ("v5:sniper_2_s2", False),
+    "sniper_3": ("v5:sniper_3_s3", False),
 }
-TOWER_W = 50.0  # World px: a Lv1 tower's drawn width (main.gd LEVEL_STEP grows it)...
-TOWER_H = 76.0  # ...and its most height (the tall, narrow Sniper towers).
+SIZE_K = 1.3     # Everything drawn 30% bigger than the painted set, so the detail shows.
+TOWER_W = 50.0 * SIZE_K  # World px: a Lv1 tower's drawn width (main.gd LEVEL_STEP grows it)...
+TOWER_H = 76.0 * SIZE_K  # ...and its most height (the tall, narrow Sniper towers).
 UNITS = {
-    "troop_runner": ("troop_runner_s2", False, 40.0),
-    "troop_knight": ("troop_knight_s1", False, 44.0),
-    "troop_medic": ("troop_medic_s2", False, 42.0),
-    "troop_brute": ("troop_brute_s3", False, 52.0),
-    "troop_swarm": ("troop_swarm_s3", False, 46.0),
-    "monster_slime": ("monster_slime_s3", False, 32.0),
-    "monster_wolf": ("monster_wolf_s3", False, 50.0),
-    "monster_beetle": ("monster_beetle_s3", False, 44.0),
-    "monster_bat": ("monster_bat_s3", False, 46.0),
-    "monster_ogre": ("monster_ogre_s3", False, 62.0),
-    "monster_troll": ("monster_troll_s2", False, 68.0),
+    "troop_runner": ("v5:troop_runner_s2", False, 40.0),
+    "troop_knight": ("v5:troop_knight_s3", False, 44.0),
+    "troop_medic": ("v5:troop_medic_s3", False, 42.0),
+    "troop_brute": ("v5:troop_brute_s3", False, 52.0),
+    "troop_swarm": ("v5:troop_swarm_s3", False, 46.0),
+    "monster_slime": ("v5:monster_slime_s2", False, 32.0),
+    "monster_wolf": ("v5:monster_wolf_s3", False, 50.0),
+    "monster_beetle": ("v5:monster_beetle_s3", False, 44.0),
+    "monster_bat": ("v5:monster_bat_s3", False, 46.0),
+    "monster_ogre": ("v5:monster_ogre_s3", False, 62.0),
+    "monster_troll": ("v5:monster_troll_s3", False, 68.0),
 }
-HQ = {"meadow": "hq_meadow_s4", "autumn": "hq_autumn_s4", "winter": "hq_winter_s2",
-      "desert": "hq_desert_s4", "volcanic": "hq_volcanic_s2"}
-HQ_W = 92.0
-HQ_H = 100.0
+HQ = {"meadow": "v5:hq_meadow_s1", "autumn": "v5:hq_autumn_s2", "winter": "v5:hq_winter_s2",
+      "desert": "v5:hq_desert_s4", "volcanic": "v5:hq_volcanic_s2"}
+HQ_W = 92.0 * SIZE_K
+HQ_H = 100.0 * SIZE_K
 # Decor: output (relative to assets/sprites) -> (raw pick, content width in the 128 texel canvas).
 CONTENT = {"tree_big": 128, "tree_round": 124, "tree_small": 64, "bush": 104, "rock": 100,
            "rock_a": 70, "rock_b": 100, "rock_c": 82, "prop": 96}
-# "v3:" picks come from the second raw set (td_real3: the nature-only redo).
+# "v5:" picks come from the hyper-realistic set (td_hyper2), "v3:" from td_real3,
+# bare names from td_real2 (the ground textures).
 DECOR = {
-    "tree_big": "meadow_tree_big_s1", "tree_round": "v3:meadow_tree_round_s4", "tree_small": "v3:meadow_tree_small_s2",
-    "bush": "v3:meadow_bush_s3", "rock_a": "meadow_rock_a_s3", "rock_b": "meadow_rock_b_s2",
-    "rock_c": "meadow_rock_c_s2",
-    "biomes/meadow/flowers": "v3:meadow_flowers_s3", "biomes/meadow/mushrooms": "v3:meadow_mushrooms_s3",
-    "biomes/meadow/stump": "meadow_stump_s3",
-    "biomes/autumn/tree_big": "autumn_tree_big_s1", "biomes/autumn/tree_small": "v3:autumn_tree_small_s3",
-    "biomes/autumn/tree_round": "v3:autumn_tree_round_s3", "biomes/autumn/bush": "v3:autumn_bush_s3",
-    "biomes/autumn/rock": "autumn_rock_s3", "biomes/autumn/mushrooms": "v3:autumn_mushrooms_s3",
-    "biomes/autumn/leaves": "v3:autumn_leaves_s3", "biomes/autumn/log": "autumn_log_s3",
-    "biomes/winter/tree_big": "v3:winter_tree_big_s2", "biomes/winter/tree_small": "v3:winter_tree_small_s3",
-    "biomes/winter/tree_round": "v3:winter_tree_round_s3", "biomes/winter/bush": "v3:winter_bush_s3",
-    "biomes/winter/rock": "winter_rock_s3", "biomes/winter/drift": "v3:winter_drift_s3",
-    "biomes/winter/crystals": "v3:winter_crystals_s3", "biomes/winter/berries": "v3:winter_berries_s3",
-    "biomes/desert/tree_big": "desert_tree_big_s2", "biomes/desert/tree_small": "v3:desert_tree_small_s3",
-    "biomes/desert/tree_round": "desert_tree_round_s1", "biomes/desert/bush": "v3:desert_bush_s3",
-    "biomes/desert/rock": "desert_rock_s3", "biomes/desert/skull": "desert_skull_s3",
-    "biomes/desert/cactus": "v3:desert_cactus_s3", "biomes/desert/pot": "desert_pot_s2",
-    "biomes/volcanic/tree_big": "volcanic_tree_big_s2", "biomes/volcanic/tree_small": "volcanic_tree_small_s2",
-    "biomes/volcanic/tree_round": "volcanic_tree_round_s2", "biomes/volcanic/bush": "volcanic_bush_s2",
-    "biomes/volcanic/rock": "volcanic_rock_s2", "biomes/volcanic/vent": "v3:volcanic_vent_s3",
-    "biomes/volcanic/flowers": "volcanic_flowers_s2", "biomes/volcanic/bones": "volcanic_bones_s2",
+    "tree_big": "v5:meadow_tree_big_s1",
+    "tree_round": "v5:meadow_tree_round_s2",
+    "tree_small": "v5:meadow_tree_small_s3",
+    "bush": "v5:meadow_bush_s2",
+    "rock_a": "v5:meadow_rock_a_s2",
+    "rock_b": "v5:meadow_rock_b_s2",
+    "rock_c": "v5:meadow_rock_c_s2",
+    "biomes/meadow/flowers": "v5:meadow_flowers_s3",
+    "biomes/meadow/mushrooms": "v5:meadow_mushrooms_s2",
+    "biomes/meadow/stump": "v5:meadow_stump_s2",
+    "biomes/autumn/tree_big": "v5:autumn_tree_big_s2",
+    "biomes/autumn/tree_small": "v5:autumn_tree_small_s3",
+    "biomes/autumn/tree_round": "v5:autumn_tree_round_s2",
+    "biomes/autumn/bush": "v5:autumn_bush_s3",
+    "biomes/autumn/rock": "v5:autumn_rock_s3",
+    "biomes/autumn/mushrooms": "v5:autumn_mushrooms_s2",
+    "biomes/autumn/leaves": "v5:autumn_leaves_s3",
+    "biomes/autumn/log": "v5:autumn_log_s2",
+    "biomes/winter/tree_big": "v5:winter_tree_big_s2",
+    "biomes/winter/tree_small": "v5:winter_tree_small_s2",
+    "biomes/winter/tree_round": "v5:winter_tree_round_s2",
+    "biomes/winter/bush": "v5:winter_bush_s2",
+    "biomes/winter/rock": "v5:winter_rock_s2",
+    "biomes/winter/drift": "v5:winter_drift_s2",
+    "biomes/winter/crystals": "v5:winter_crystals_s2",
+    "biomes/winter/berries": "v5:winter_berries_s2",
+    "biomes/desert/tree_big": "v5:desert_tree_big_s2",
+    "biomes/desert/tree_small": "v5:desert_tree_small_s2",
+    "biomes/desert/tree_round": "v5:desert_tree_round_s3",
+    "biomes/desert/bush": "v5:desert_bush_s4",
+    "biomes/desert/rock": "v5:desert_rock_s2",
+    "biomes/desert/skull": "v5:desert_skull_s2",
+    "biomes/desert/cactus": "v5:desert_cactus_s2",
+    "biomes/desert/pot": "v5:desert_pot_s2",
+    "biomes/volcanic/tree_big": "v5:volcanic_tree_big_s2",
+    "biomes/volcanic/tree_small": "v5:volcanic_tree_small_s2",
+    "biomes/volcanic/tree_round": "v5:volcanic_tree_round_s2",
+    "biomes/volcanic/bush": "v5:volcanic_bush_s2",
+    "biomes/volcanic/rock": "v5:volcanic_rock_s2",
+    "biomes/volcanic/vent": "v5:volcanic_vent_s2",
+    "biomes/volcanic/flowers": "v5:volcanic_flowers_s2",
+    "biomes/volcanic/bones": "v5:volcanic_bones_s2",
 }
 # Textures: output (relative to assets/sprites) -> (raw pick, size, calm).
 TEXTURES = {
@@ -96,7 +127,7 @@ TEXTURES = {
     "biomes/volcanic/ground_water": ("volcanic_water_s2", 256, 0.95),
 }
 # Keep only the biggest piece of a cut-out (drops walls and rubble the render put beside it;
-# always for the v3 nature renders, which scatter leaves and pebbles round the subject).
+# always for the v3 and v5 renders, which scatter leaves, pebbles and wall bits round the subject).
 LARGEST = {"troop_medic", "desert_tree_big", "volcanic_tree_big", "winter_tree_round"}
 
 
@@ -108,8 +139,10 @@ def pick_env(table):
             table[k] = (v,) + tuple(table[k][1:]) if isinstance(table[k], tuple) else v
 
 
-# Thin dark branches on white, which rembg fills in: keyed off the white instead.
-KEYED = {"volcanic_tree_big", "winter_tree_round"}
+# Thin dark branches and airy tree crowns on white, which rembg fills in or eats: keyed off the white instead.
+KEYED = {"volcanic_tree_big", "winter_tree_round", "volcanic_bush", "desert_bush", "meadow_tree_big",
+         "meadow_tree_round", "meadow_tree_small", "autumn_tree_big", "autumn_tree_round", "autumn_tree_small",
+         "desert_tree_round", "desert_tree_big"}
 
 
 def keyed(raw_img):
@@ -117,7 +150,7 @@ def keyed(raw_img):
     cast shadows, light grey, are dropped), colors un-blended from white."""
     a = np.asarray(raw_img.convert("RGB")).astype(np.float32)
     d = 255.0 - a.min(-1)
-    al = np.clip((d - 40.0) / 60.0, 0.0, 1.0)
+    al = np.clip((d - 70.0) / 50.0, 0.0, 1.0)
     safe = np.maximum(al, 0.2)[..., None]
     rgb = np.clip((a - 255.0 * (1.0 - safe)) / safe, 0, 255)
     return Image.fromarray(np.dstack([rgb, al * 255.0]).astype(np.uint8), "RGBA")
@@ -129,7 +162,7 @@ def standing(raw, cache, pick, mirror=False):
         im = keyed(pp.original(raw, pick))
     else:
         im = pp.clean(pp.cut(raw, cache, pick), pp.original(raw, pick))
-    if pick.startswith("v3:") or pick.split(":")[-1] in LARGEST or pick.split(":")[-1].rsplit("_s", 1)[0] in LARGEST:
+    if pick.split(":")[0] in ("v3", "v5") or pick.split(":")[-1] in LARGEST or pick.split(":")[-1].rsplit("_s", 1)[0] in LARGEST:
         im = largest(im)
     im = im.crop(pp.bbox(im, 40))
     if mirror:
@@ -167,6 +200,7 @@ def main():
     cache = sys.argv[2] if len(sys.argv) > 2 else "/tmp/real_cut"
     pp.RAW["v1"] = raw
     pp.RAW["v3"] = os.environ.get("RAW3", os.path.join(os.path.dirname(raw.rstrip("/")), "td_real3"))
+    pp.RAW["v5"] = os.environ.get("RAW5", os.path.join(os.path.dirname(raw.rstrip("/")), "td_hyper2"))
     only = set(filter(None, os.environ.get("ONLY", "").split(",")))
     want = lambda n: not only or any(o in n for o in only)  # noqa: E731
     for t in (TOWERS, UNITS, DECOR, TEXTURES):
@@ -180,7 +214,7 @@ def main():
         if not want(name):
             continue
         im = standing(raw, cache, pick, mirror)
-        im = pad_bottom(pp.fit(im, world * PX / max(im.size)))
+        im = pad_bottom(pp.fit(im, world * SIZE_K * PX / max(im.size)))
         if name.startswith("troop_"):
             save(pp.to_you(im, hue=215.0, sat=1.15), name + "_you")
             save(pp.to_foe(im, val=1.08, sat=1.15, hue=0.0, rgb_blend=True), name + "_foe")
