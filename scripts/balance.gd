@@ -76,7 +76,7 @@ const TROOPS := {
 	"swarm": {
 		"name": "Swarm", "cost": 35, "hp": 38.0, "speed": 100.0, "armor": 0.0,
 		"income": 2, "bounty": 4, "damage": 1, "size": 7.0, "count": 3,
-		"blurb": "3 small planes, weak to splash",
+		"blurb": "3 small drones, weak to splash",
 	},
 	"knight": {
 		"name": "Knight", "cost": 42, "hp": 108.0, "speed": 65.0, "armor": 4.0,

@@ -1,98 +1,63 @@
 class_name Biomes
-## Each map has its own biome: lawn, road and river textures, the trees and
-## rocks it grows, ground detail, ambient particles and a color grade.
-## Visual only. Map index -> ORDER[index % size].
-## Texture means (grass_mean, water_mean) are the textures' mean colors
-## after the shader's desaturation, measured by tools/process_biomes.py.
+## The place each map is set in: its light, sky, land, water, plants and
+## what drifts through the air. Visual only. Map index -> ORDER[index].
+## Plant and rock models are named <biome>_tree_a, <biome>_rock_b and so on.
 
 const ORDER := ["meadow", "autumn", "winter", "desert", "volcanic"]
-const DIR := "res://assets/sprites/biomes/"
 
 const DATA := {
 	"meadow": {
-		"grass": "res://assets/sprites/ground_grass.jpg", "dirt": "res://assets/sprites/biomes/meadow/ground_dirt.jpg",
-		"water": "res://assets/sprites/ground_water.jpg", "water_mode": 0,
-		"me_grass": Color(0.31, 0.54, 0.29), "foe_grass": Color(0.455, 0.633, 0.28),
-		"grass_mean": Vector3(0.31, 0.667, 0.278), "lawn": [0.3, 0.3, 0.78],
-		"water_col": Color(0.24, 0.50, 0.66), "water_mean": Vector3(0.256, 0.721, 0.787),
-		"bank": Color(0.42, 0.36, 0.25), "wet_bank": Color(0.184, 0.369, 0.165),
-		"dirt_tint": Color(0.95, 0.95, 0.95), "edge": [Color("5e3a1c"), Color("7a5028")], "trodden": Color("3a4f1e"), "scuff": Color("7a5a32"),
-		"tuft": [Color("4a7f2a"), Color("5e9a34"), Color("a8d45a")], "flowers": true,
-		"decor": "", "props": ["meadow_flowers", "meadow_mushrooms", "meadow_stump"],
-		"ground_col": Color("8a6a48"), "grade": Color(1, 1, 1), "frame": Color(1, 1, 1),
+		"title": "Green frontier",
+		"sun": Color("ffe9c9"), "sun_e": 1.35, "sun_dir": Vector3(-47, -42, 0),
+		"sky": Color("6f9fd0"), "horizon": Color("e6dcc6"), "ambient": 0.42, "haze": Color("b9c9c4"),
+		"ground": Color(0.92, 0.8, 0.66), "road": Color(1, 1, 1), "rough": 0.92, "bank": Color("5a4a34"), "seam": Color(0, 0, 0),
+		"dust": Color("a08a66"), "water": 0, "shallow": Color("3f8079"), "deep": Color("0b2f3c"),
+		"grass": [Color("7f9448"), Color("93a650"), Color("a9b862"), Color("b8b26e")], "grass_n": 1.0, "grass_h": 1.0,
+		"flowers": [Color("f4efe2"), Color("f2c640"), Color("c287e8")], "air": "pollen", "cloud": 0.36,
+		"mix": ["tree_a", "tree_b", "pine", "pine", "tree_a", "bush", "rock_a"],
 	},
 	"autumn": {
-		"water_mode": 0,
-		"me_grass": Color(0.38, 0.39, 0.17), "foe_grass": Color(0.45, 0.41, 0.17),
-		"lawn": [0.5, 0.22, 0.8],
-		"water_col": Color(0.2, 0.42, 0.5),
-		"bank": Color(0.36, 0.27, 0.17), "wet_bank": Color(0.25, 0.25, 0.12),
-		"edge": [Color("4a2e16"), Color("63401f")], "trodden": Color("3a2a12"), "scuff": Color("6a4422"),
-		"tuft": [Color("5e6a24"), Color("7a7e2c"), Color("d0a640")], "flowers": false,
-		"hedge_bed": Color("4a3a1a"), "decor": "autumn", "props": ["autumn_mushrooms", "autumn_leaves", "autumn_log"],
-		"ground_col": Color("6b4a2c"), "grade": Color(1.04, 0.98, 0.9), "frame": Color(1, 1, 1),
+		"title": "Amber valley",
+		"sun": Color("ffd2a0"), "sun_e": 1.4, "sun_dir": Vector3(-36, -48, 0),
+		"sky": Color("8fa3bd"), "horizon": Color("f2cfa0"), "ambient": 0.4, "haze": Color("d8b890"),
+		"ground": Color(0.92, 0.84, 0.74), "road": Color(0.92, 0.92, 0.95), "rough": 0.92, "bank": Color("4a3826"), "seam": Color(0, 0, 0),
+		"dust": Color("8a7050"), "water": 0, "shallow": Color("5b8a7a"), "deep": Color("143640"),
+		"grass": [Color("a39a4c"), Color("b5a358"), Color("c0964f"), Color("949048")], "grass_n": 0.85, "grass_h": 1.0,
+		"flowers": [Color("c4611d"), Color("d98a26"), Color("a8401c")], "air": "leaves", "cloud": 0.34,
+		"mix": ["tree_a", "tree_b", "tree_a", "pine", "tree_b", "bush", "rock_a"],
 	},
 	"winter": {
-		"water_mode": 1,
-		"me_grass": Color(0.84, 0.88, 0.94), "foe_grass": Color(0.88, 0.9, 0.93),
-		"lawn": [0.75, 0.2, 0.7],
-		"water_col": Color(0.62, 0.8, 0.92),
-		"bank": Color(0.55, 0.6, 0.68), "wet_bank": Color(0.68, 0.75, 0.85),
-		"dirt_tint": Color(0.78, 0.8, 0.86), "edge": [Color("5d6876"), Color("8792a0")], "trodden": Color("8aa0b8"), "scuff": Color("9aa8bc"),
-		"tuft": [Color("7d8a7a"), Color("9aa898"), Color("e8f0f4")], "flowers": false,
-		"hedge_bed": Color("b8c4d4"), "decor": "winter", "props": ["winter_drift", "winter_crystals", "winter_berries"],
-		"ground_col": Color("c9d4e0"), "grade": Color(0.93, 0.97, 1.05), "frame": Color(1, 1, 1),
+		"title": "Frozen pass",
+		"sun": Color("ffe6cf"), "sun_e": 1.05, "sun_dir": Vector3(-34, -40, 0),
+		"sky": Color("7fa6d6"), "horizon": Color("d5e2f0"), "ambient": 0.42, "haze": Color("c4d6e8"),
+		"ground": Color(0.6, 0.655, 0.75), "road": Color(0.62, 0.66, 0.74), "rough": 0.7, "bank": Color("7f8d9e"), "seam": Color(0, 0, 0),
+		"dust": Color("dfe8f2"), "water": 1, "shallow": Color("a5d4ec"), "deep": Color("3d7fa8"),
+		"grass": [Color("9aa394"), Color("b8bfae"), Color("d8e0e0")], "grass_n": 0.12, "grass_h": 0.8,
+		"flowers": [], "air": "snow", "cloud": 0.22,
+		"mix": ["tree_a", "pine", "tree_a", "tree_b", "pine", "bush", "rock_a", "crystal"],
 	},
 	"desert": {
-		"water_mode": 0,
-		"me_grass": Color(0.88, 0.76, 0.54), "foe_grass": Color(0.91, 0.77, 0.52),
-		"lawn": [0.6, 0.2, 0.6],
-		"water_col": Color(0.2, 0.62, 0.66),
-		"bank": Color(0.6, 0.5, 0.32), "wet_bank": Color(0.45, 0.5, 0.25),
-		"dirt_tint": Color(0.95, 0.9, 0.86), "edge": [Color("6e4426"), Color("8a5a34")], "trodden": Color("8a6a3a"), "scuff": Color("a07a48"),
-		"tuft": [Color("8a8a3a"), Color("a8a050"), Color("e0d080")], "flowers": false,
-		"hedge_bed": Color("b08a50"), "decor": "desert", "props": ["desert_skull", "desert_cactus", "desert_pot"],
-		"ground_col": Color("c8a46a"), "grade": Color(1.04, 1.0, 0.94), "frame": Color(1, 1, 1),
+		"title": "Red canyon",
+		"sun": Color("fff0d2"), "sun_e": 1.1, "sun_dir": Vector3(-52, -38, 0),
+		"sky": Color("6fa6cf"), "horizon": Color("f0d9b0"), "ambient": 0.4, "haze": Color("e8cfa6"),
+		"ground": Color(0.76, 0.58, 0.44), "road": Color(0.74, 0.6, 0.48), "rough": 0.95, "bank": Color("8f6d45"), "seam": Color(0, 0, 0),
+		"dust": Color("d6b07c"), "water": 0, "shallow": Color("5cc4b4"), "deep": Color("0f5f6c"),
+		"grass": [Color("a59a50"), Color("b8a860"), Color("8f8a48")], "grass_n": 0.16, "grass_h": 0.9,
+		"flowers": [], "air": "sand", "cloud": 0.22,
+		"mix": ["tree_a", "tree_b", "pine", "bush", "bush", "rock_a", "rock_b"],
 	},
 	"volcanic": {
-		"water_mode": 2,
-		"me_grass": Color(0.27, 0.25, 0.25), "foe_grass": Color(0.31, 0.27, 0.25),
-		"lawn": [0.75, 0.15, 0.6],
-		"water_col": Color(1.0, 0.5, 0.15),
-		"bank": Color(0.16, 0.13, 0.12), "wet_bank": Color(0.4, 0.16, 0.08),
-		"edge": [Color("151214"), Color("2a2426")], "trodden": Color("1a1414"), "scuff": Color("4a2a1a"),
-		"tuft": [Color("4a3a2a"), Color("5e4a32"), Color("a08050")], "flowers": false,
-		"hedge_bed": Color("1c1818"), "decor": "volcanic", "props": ["volcanic_vent", "volcanic_flowers", "volcanic_bones"],
-		"ground_col": Color("4a4242"), "grade": Color(1.05, 0.96, 0.92), "frame": Color(1, 1, 1),
+		"title": "Ember fields",
+		"sun": Color("ffd2b8"), "sun_e": 1.5, "sun_dir": Vector3(-40, -44, 0),
+		"sky": Color("4a4654"), "horizon": Color("9a7a72"), "ambient": 0.7, "haze": Color("6a4438"),
+		"ground": Color(1.0, 1.05, 1.12), "road": Color(1.25, 1.2, 1.2), "rough": 0.85, "bank": Color("231a18"), "seam": Color(0.55, 0.1, 0.015),
+		"dust": Color("6a5c54"), "water": 2, "shallow": Color("ff7a1e"), "deep": Color("3a0a04"),
+		"grass": [Color("5a4a38"), Color("6e5a40")], "grass_n": 0.08, "grass_h": 0.8,
+		"flowers": [], "air": "embers", "cloud": 0.3,
+		"mix": ["tree_a", "tree_b", "pine", "bush", "rock_a", "rock_b"],
 	},
 }
 
 
 static func name_for(map_index: int) -> String:
 	return ORDER[map_index % ORDER.size()]
-
-
-## The biome's settings, with its texture paths filled in.
-static func get_biome(name: String) -> Dictionary:
-	var b: Dictionary = DATA[name].duplicate()
-	if b.decor != "":
-		for key in ["grass", "dirt", "water"]:
-			if not b.has(key):
-				var p := DIR + "%s/ground_%s.jpg" % [name, key]
-				b[key] = p if ResourceLoader.exists(p) else DATA.meadow[key]
-	var mp := DIR + name + "/meta.json"
-	if ResourceLoader.exists(mp):
-		var meta: Dictionary = (load(mp) as JSON).data
-		if meta.has("ground_grass_mean"):
-			var m: Array = meta.ground_grass_mean
-			var lum: float = m[0] * 0.299 + m[1] * 0.587 + m[2] * 0.114
-			var sat: float = b.lawn[2]
-			b.grass_mean = Vector3(lerpf(lum, m[0], sat), lerpf(lum, m[1], sat), lerpf(lum, m[2], sat))
-		if meta.has("ground_water_mean"):
-			var w: Array = meta.ground_water_mean
-			b.water_mean = Vector3(w[0], w[1], w[2])
-	if not b.has("grass_mean"):
-		b.grass_mean = DATA.meadow.grass_mean
-	if not b.has("water_mean"):
-		b.water_mean = DATA.meadow.water_mean
-	return b
